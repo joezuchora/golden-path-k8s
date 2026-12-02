@@ -28,6 +28,7 @@ spec:
     {{- end }}
     {{- if $dbEgress }}
     {{- if eq .Values.platform.dependencyEgress "cidr" }}
+    {{- if not .Values.platform.dependencyCIDRs }}{{ fail "platform.dependencyEgress=cidr needs platform.dependencyCIDRs (cluster Secret golden-service-values, D-121)" }}{{ end }}
     # The composed databases are on another cluster (split kind, D-121): their endpoints come from the platform's address
     # range for database endpoints, set per cluster by the platform (never by the team).
     - toCIDR: {{ toJson .Values.platform.dependencyCIDRs }}

@@ -180,7 +180,7 @@ split_secrets() {
       annotations: ($a + {"platform.example.org/platform-values": $pv, "platform.example.org/tenancy-values": $tv})},
     stringData: {name: "gp-control", server: "https://kubernetes.default.svc", config: "{\"tlsClientConfig\":{\"insecure\":false}}"}}' | k apply -f -
   jq -n --argjson a "$common" --arg tv "$(printf 'secrets:\n  backend: openbao\n  openbao: {server: "%s", authMount: kubernetes-gp-wl1}\n' "$bao")" \
-     --arg gs "$(jq -cn --arg c "$prefix.255.192/27" '{platform: {dependencyEgress: "cidr", dependencyCIDRs: [$c]}}')"      --arg host "https://$ip:6443" --arg cfg "$(jq -cn --arg t "$tok" --arg ca "$ca" '{bearerToken: $t, tlsClientConfig: {insecure: false, caData: $ca}}')" '{
+     --arg gs "$(jq -cn --arg c "$prefix.255.192/27" '{platform: {dependencyEgress: "cidr", dependencyCIDRs: [$c]}}')"      --arg host "https://$ip:6443" --arg cfg "$(TOK="$tok" jq -cn --arg ca "$ca" '{bearerToken: env.TOK, tlsClientConfig: {insecure: false, caData: $ca}}')" '{
     apiVersion: "v1", kind: "Secret", type: "Opaque",
     metadata: {name: "cluster-gp-wl1", namespace: "argocd",
       labels: {"argocd.argoproj.io/secret-type": "cluster", "platform.example.org/hosts-workloads": "true",

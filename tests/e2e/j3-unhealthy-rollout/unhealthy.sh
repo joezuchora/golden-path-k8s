@@ -20,6 +20,7 @@ else fail=1; fi
 export ARGOCD_TOKEN; ARGOCD_TOKEN="$(argo_team_token team-a)"; export ARGOCD_URL="http://127.0.0.1:$ARGO_PORT"
 # Run exactly the published command, as the developer.
 # The developer's kubeconfig points at the cluster their app runs on; the tenant namespace's cluster is the control cluster.
+trap 'rm -f "/tmp/j3-kubeconfig.$$"; kill $_gitea_pf $_argo_pf 2>/dev/null || true' EXIT   # it holds the platform's credentials
 wl_kubeconfig "/tmp/j3-kubeconfig.$$"
 out="$(cd ../../.. && KUBECONFIG="/tmp/j3-kubeconfig.$$" IDP_CONTROL_CONTEXT="$GP_CTX_CONTROL" bash $cmd --as dev-a || true)"
 rm -f "/tmp/j3-kubeconfig.$$"
