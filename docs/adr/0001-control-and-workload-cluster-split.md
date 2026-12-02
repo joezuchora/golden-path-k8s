@@ -28,7 +28,8 @@ Argo CD, Crossplane and Prometheus together need about 8–10 GB of RAM.
 | **AKS-native:** (d) AKS Automatic workload clusters | Managed defaults, Deployment Safeguards | Default CNI is Azure CNI Overlay powered by Cilium, and "Bring your own CNI" is documented only for Standard (F23), so `cilium_mode = byo` (ADR-0003) isn't a documented option |
 
 ## Decision
-Option (b) on AKS: one control cluster plus one workload cluster. On kind it collapses to one cluster.
+Option (b) on AKS: one control cluster plus one workload cluster. On kind it collapses to one cluster. A local `split`
+topology is proposed in [ADR-0015](0015-local-deployment-target.md) (D-112); `collapsed` stays the kind default.
 AKS Automatic workload clusters are deferred and revisited if D-005 changes. Fleet Manager is documented as the
 scale-out path for upgrade staging.
 
@@ -57,3 +58,5 @@ Argo CD's default local cluster has no Secret, so label selectors can't match it
 - **Split AKS only:** assert that no Crossplane CRD, `ProviderConfig` or cloud-credential Secret exists on the
   cluster that has `hosts-workloads` without `hosts-control-plane`. This check deliberately doesn't run on kind,
   where co-location is by design.
+- **Local `split` (D-112, [ADR-0015](0015-local-deployment-target.md)):** the same assertion runs on `gp-wl1`, the
+  workload-only kind cluster. The collapsed kind cluster still skips it.
