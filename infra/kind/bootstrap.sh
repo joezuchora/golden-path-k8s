@@ -99,7 +99,7 @@ lb_pool() {
   # non-overlapping halves of the range, because they share the network.
   local c=$1 prefix lo=200 hi=250
   prefix="$(kind_prefix)"
-  case "$TOPOLOGY/$c" in split/gp-control) hi=224 ;; split/gp-wl1) lo=225 ;; esac
+  case "$TOPOLOGY/$c" in split/gp-control) hi=223 ;; split/gp-wl1) lo=224 ;; esac   # control fits one /27 (D-121)
   echo "kind network $prefix.0.0/16 → $c LoadBalancer pool $prefix.255.$lo-$prefix.255.$hi"
   sed -e "s/172\.18\./$prefix./g" -e "s/255\.200$/255.$lo/" -e "s/255\.250$/255.$hi/" "$ROOT/platform/components/cilium/lb-pool-kind.yaml" | kc "$c" apply -f -
   [ "$TOPOLOGY" = split ] && kc "$c" apply -f "$ROOT/platform/components/cilium/l2-policy-kind.yaml"
@@ -172,7 +172,7 @@ split_secrets() {
   common='{"platform.example.org/profile":"kind","platform.example.org/platform-repo":"http://gitea-http.gitea.svc:3000/joezuchora/golden-path-k8s.git","platform.example.org/platform-revision":"main","platform.example.org/git-base":"http://gitea-http.gitea.svc:3000"}'
   platform_values="$(jq -cn --arg ip "$prefix.255.210" --arg host "https://$ip:6443" --arg ca "$(base64 -d <<<"$ca")" --arg iss "$issuer" '{
     openbao: {enabled: true, loadBalancerIP: $ip, spokes: [{name: "gp-wl1", host: $host, caCert: $ca}]},
-    local: {issuers: [{cluster: "gp-wl1", issuer: $iss}]}}')"
+    local: {issuers: [{cluster: "gp-wl1", issuer: $iss}], databaseExposure: "loadBalancer"}}')"
   jq -n --argjson a "$common" --arg pv "$platform_values" --arg tv "$(printf 'secrets:\n  backend: openbao\n  openbao: {server: "http://openbao.openbao.svc:8200", authMount: kubernetes, readerMounts: [kubernetes-gp-wl1]}\n')" '{
     apiVersion: "v1", kind: "Secret", type: "Opaque",
     metadata: {name: "cluster-gp-control", namespace: "argocd",
@@ -180,12 +180,12 @@ split_secrets() {
       annotations: ($a + {"platform.example.org/platform-values": $pv, "platform.example.org/tenancy-values": $tv})},
     stringData: {name: "gp-control", server: "https://kubernetes.default.svc", config: "{\"tlsClientConfig\":{\"insecure\":false}}"}}' | k apply -f -
   jq -n --argjson a "$common" --arg tv "$(printf 'secrets:\n  backend: openbao\n  openbao: {server: "%s", authMount: kubernetes-gp-wl1}\n' "$bao")" \
-     --arg host "https://$ip:6443" --arg cfg "$(jq -cn --arg t "$tok" --arg ca "$ca" '{bearerToken: $t, tlsClientConfig: {insecure: false, caData: $ca}}')" '{
+     --arg gs "$(jq -cn --arg c "$prefix.255.192/27" '{platform: {dependencyEgress: "cidr", dependencyCIDRs: [$c]}}')"      --arg host "https://$ip:6443" --arg cfg "$(jq -cn --arg t "$tok" --arg ca "$ca" '{bearerToken: $t, tlsClientConfig: {insecure: false, caData: $ca}}')" '{
     apiVersion: "v1", kind: "Secret", type: "Opaque",
     metadata: {name: "cluster-gp-wl1", namespace: "argocd",
       labels: {"argocd.argoproj.io/secret-type": "cluster", "platform.example.org/hosts-workloads": "true",
                "platform.example.org/workload-group": "shared"},
-      annotations: ($a + {"platform.example.org/tenancy-values": $tv})},
+      annotations: ($a + {"platform.example.org/tenancy-values": $tv, "platform.example.org/golden-service-values": $gs})},
     stringData: {name: "gp-wl1", server: $host, config: $cfg}}' | k apply -f - >/dev/null
   echo "cluster Secrets: gp-control (hosts-control-plane), gp-wl1 (hosts-workloads, group shared)"
 }

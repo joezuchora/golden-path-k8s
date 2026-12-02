@@ -19,7 +19,7 @@ if is_split; then
   [ "$n" = 2 ] && echo "PASS exactly two cluster Secrets" || { echo "FAIL $n cluster Secrets (want 2)"; fail=1; }
   auth="$(kc -n argocd get secret cluster-gp-wl1 -o jsonpath='{.data.config}' | base64 -d | jq -r 'if .bearerToken then "bearer" else "none" end')"
   [ "$auth" = bearer ] && echo "PASS the hub reaches gp-wl1 with a bearer token held in the cluster Secret" || { echo "FAIL gp-wl1 auth: $auth"; fail=1; }
-  can="$(kw auth can-i impersonate users --as system:serviceaccount:kube-system:argocd-manager)"
+  can="$(kw auth can-i impersonate users --as system:serviceaccount:kube-system:argocd-manager 2>/dev/null || true)"
   [ "$can" = no ] && echo "PASS argocd-manager can't impersonate (scoped ClusterRole, not cluster-admin)" || { echo "FAIL argocd-manager can impersonate"; fail=1; }
 else
   expect cluster-in-cluster '{"argocd.argoproj.io/secret-type":"cluster","platform.example.org/hosts-control-plane":"true","platform.example.org/hosts-workloads":"true","platform.example.org/workload-group":"shared"}'
