@@ -324,3 +324,18 @@ path-filtered PRs and nightly until its memory is measured (D-116).
 
 **Why it matters.** The contract is the same in both topologies; only the tools behind it change. Proving the mechanism
 locally means the AKS run only has to prove what is specific to Azure.
+
+## 2026-12-01: The split topology finds a gap in the AKS design (D-118, D-119, D-120)
+
+**What building it found.** Making the e2e suites run on two clusters meant naming, for every check, which cluster it asks.
+J2 asks the control cluster whether a Deployment synced into a tenant namespace was denied. On a control-plane-only cluster
+nothing would have denied it: `tenant-namespace-xrs-only` (D-094) and Kyverno itself were both workloads components, and tenant
+namespaces live on the control cluster. Split AKS, as designed, had the same gap; the collapsed kind cluster hid it, because
+one cluster carried both capabilities.
+
+**Decision.** The policy moves to a control-plane component that also installs Kyverno on a control-plane-only cluster, the
+same pattern as `external-secrets-push` (D-078). One related gap is recorded rather than fixed: the per-team label policy
+still checks XRs only on clusters that host workloads (D-118).
+
+**Why it matters.** This is the reason to run the split locally: an architecture claim that was only ever checked on one
+cluster had a hole that a second cluster exposed in an afternoon, at $0.

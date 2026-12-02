@@ -1,0 +1,65 @@
+# The split topology (D-112, D-116, ADR-0015): gp-control + gp-wl1 on one runner, every suite. It runs on PRs that change what
+# the split depends on, nightly, and on demand. Collapsed (pr-checks.yaml, kind-e2e) stays the required per-PR gate; this job
+# becomes required only once its peak memory is measured and shown to fit GitHub's 16 GB public runner (D-116).
+name: split-e2e
+on:
+  pull_request:
+    paths:
+      - infra/kind/**
+      - platform/appsets/**
+      - platform/bootstrap/**
+      - platform/tenancy/**
+      - platform/components/openbao/**
+      - platform/components/kyverno-control-plane/**
+      - tests/e2e/**
+      - .github/workflows/split-e2e.yaml
+  schedule:
+    - cron: "17 6 * * *"   # nightly, 06:17 UTC
+  workflow_dispatch: {}
+
+permissions: {contents: read}
+
+concurrency:
+  group: split-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [placement, o1-onboard-team, j1-ship, j2-rejected-change, j3-unhealthy-rollout, j4-request-database, j5-app-identity, network-contract]
+    env: {SUITE: "${{ matrix.suite }}", TOPOLOGY: split}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: make doctor
+      - name: The CI-built fixtures exist and pull anonymously (D-065, D-069)
+        run: |
+          if grep -q PENDING tests/e2e/lib/images.env; then echo "::error::tests/e2e/lib/images.env has no CI-built digests"; exit 1; fi
+          make doctor PROFILE=github
+        env: {GH_TOKEN: "${{ github.token }}"}
+      - run: make kind-up
+      - name: make e2e (one suite)
+        run: make e2e JOURNEY="$SUITE"
+      - name: Peak memory of the kind node containers (D-116)
+        if: always()
+        run: docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -E '^gp-' || true
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          export PATH="$PWD/.bin:$PATH" KUBECONFIG="$PWD/.kube/gp-split.yaml"
+          for c in gp-control gp-wl1; do kind export kubeconfig --name "$c" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1 || echo "no kind cluster $c"; done
+          kubectl --context kind-gp-control get applications -A -o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,MESSAGE:.status.operationState.message' || true
+          for c in gp-control gp-wl1; do
+            echo "=== $c"
+            kubectl --context "kind-$c" get pods -A | grep -vE 'Running|Completed' || true
+            kubectl --context "kind-$c" get events -A --sort-by=.lastTimestamp | tail -30 || true
+          done
+          kubectl --context kind-gp-control -n openbao logs statefulset/openbao --tail=50 || true
+      - name: Reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: "split-e2e-reports-${{ matrix.suite }}", path: .e2e-reports/, if-no-files-found: ignore}

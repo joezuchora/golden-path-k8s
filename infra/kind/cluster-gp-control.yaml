@@ -1,0 +1,19 @@
+# kind split topology (D-112, ADR-0015): the control cluster (hosts-control-plane).
+# Same CNI settings as cluster.yaml (OSS Cilium, no kube-proxy, ADR-0003). Its own service-account issuer, so a token from
+# this cluster names it, as each AKS cluster's OIDC issuer does (J5, D-104). The node image comes from tools/versions.env.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: gp-control
+networking:
+  disableDefaultCNI: true
+  kubeProxyMode: none
+kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      extraArgs:
+        - name: service-account-issuer
+          value: https://gp-control.kind.internal
+nodes:
+  - role: control-plane
+  - role: worker

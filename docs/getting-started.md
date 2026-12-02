@@ -101,6 +101,12 @@ locally, the next snapshot includes the deletion (D-066). Nothing on your machin
 before each run. Changing your global current context (for example by enabling Docker Desktop's own Kubernetes) can't
 redirect the suites. To use kubectl against the kind platform yourself: `export KUBECONFIG=$PWD/.kube/golden-path.yaml`.
 
+**Split topology (D-112, [ADR-0015](adr/0015-local-deployment-target.md)).** `make kind-up TOPOLOGY=split` builds two clusters
+instead of one: `gp-control` (Argo CD, Gitea, Crossplane, OpenBao) and `gp-wl1` (apps, gateway, admission), with their own
+kubeconfig, `.kube/gp-split.yaml`. Pass the same `TOPOLOGY=split` to `make e2e`, `make e2e-all` and `make kind-down`. Its memory
+requirement is provisional (12 GiB) until the split peak is measured (D-116). It uses different cluster names, so it can run
+next to a collapsed `golden-path` cluster if the engine has the memory for both.
+
 **After a Docker Desktop restart.** The kind containers restart on their own, but Docker Desktop's port forward to the
 API server can fail with `Unable to connect to the server: EOF` while the API server is healthy inside the node.
 `docker restart golden-path-control-plane` restores it (measured 2026-11-21).

@@ -1,0 +1,62 @@
+{{- if .Values.openbao.enabled }}
+{{- if not .Values.openbao.loadBalancerIP }}{{ fail "openbao.enabled needs openbao.loadBalancerIP (cluster Secret platform-values, infra/kind/bootstrap.sh)" }}{{ end }}
+# Reachable from the workload clusters at a fixed LoadBalancer IP, announced on the kind network (L2, D-113).
+apiVersion: v1
+kind: Service
+metadata:
+  name: openbao-lb
+  annotations: {lbipam.cilium.io/ips: {{ .Values.openbao.loadBalancerIP | quote }}}
+spec:
+  type: LoadBalancer
+  selector: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: {{ .Release.Name }}, component: server}
+  ports: [{name: http, port: 8200, targetPort: 8200}]
+---
+# The identity that configures OpenBao after self-initialization: the platform-config role (values.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: openbao-config}
+---
+# One Kubernetes auth mount per workload cluster, kubernetes-<cluster>. No reviewer token is stored: OpenBao reviews each
+# client's token with that token itself (F70), so the clients get system:auth-delegator on their own cluster (tenancy).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: openbao-spokes}
+data:
+  {{- range .Values.openbao.spokes }}
+  {{ .name }}.host: {{ .host | quote }}
+  {{ .name }}.ca: {{ .caCert | quote }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openbao-spokes
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      serviceAccountName: openbao-config
+      restartPolicy: OnFailure
+      securityContext: {runAsNonRoot: true, runAsUser: 100, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: configure
+          image: "quay.io/openbao/openbao:{{ .Values.openbao.server.image.tag }}"
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
+          env: [{name: BAO_ADDR, value: "http://openbao.{{ .Release.Namespace }}.svc:8200"}]
+          volumeMounts: [{name: spokes, mountPath: /spokes}]
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              export BAO_TOKEN="$(bao write -field=token auth/kubernetes/login role=platform-config jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)"
+              {{- range .Values.openbao.spokes }}
+              bao auth list -format=json | grep -q '"kubernetes-{{ .name }}/"' || bao auth enable -path=kubernetes-{{ .name }} kubernetes
+              bao write auth/kubernetes-{{ .name }}/config kubernetes_host="$(cat /spokes/{{ .name }}.host)" \
+                kubernetes_ca_cert=@/spokes/{{ .name }}.ca disable_local_ca_jwt=true
+              echo "auth mount kubernetes-{{ .name }} configured"
+              {{- end }}
+      volumes: [{name: spokes, configMap: {name: openbao-spokes}}]
+{{- end }}

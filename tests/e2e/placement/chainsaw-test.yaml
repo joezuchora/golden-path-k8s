@@ -6,20 +6,9 @@ metadata:
   name: placement
 spec:
   steps:
-    - name: the in-cluster target is a declarative cluster Secret with both capability labels
+    - name: every cluster is a declarative cluster Secret with independent capability labels (in-cluster when collapsed)
       try:
-        - assert:
-            resource:
-              apiVersion: v1
-              kind: Secret
-              metadata:
-                name: cluster-in-cluster
-                namespace: argocd
-                labels:
-                  argocd.argoproj.io/secret-type: cluster
-                  platform.example.org/hosts-control-plane: "true"
-                  platform.example.org/hosts-workloads: "true"
-                  platform.example.org/workload-group: shared
+        - script: {timeout: 2m, content: bash ./check-secrets.sh}
     - name: each component is rendered exactly once, Synced and Healthy
       try:
         - script:
@@ -30,3 +19,6 @@ spec:
         - script:
             timeout: 12m
             content: bash ./check-split.sh
+    - name: "ADR-0001 isolation: the workload-only cluster holds no Crossplane, provider config or hub credential (split, D-112)"
+      try:
+        - script: {timeout: 3m, content: bash ./check-isolation.sh}

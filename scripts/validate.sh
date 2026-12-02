@@ -58,6 +58,12 @@ render_all() { # name → rendered file, for every chart the platform ships, per
         --set global.platform.gitBase=https://github.com --set-string 'global.platform.deployRepoTemplate=joezuchora/gp-{team}-deploy' \
         --set global.platform.platformRepo=https://github.com/x/y.git >"$W/tenancy-$(basename "$t" .yaml)-$cap-managed.yaml" 2>"$W/err" \
         || fail "render tenancy $t ($cap, managed): $(head -3 "$W/err")"
+      # Split kind (D-113): the openbao backend, with the cluster Secrets' tenancy-values that infra/kind/bootstrap.sh writes.
+      printf 'secrets:
+  backend: openbao
+  openbao: {server: "http://openbao.openbao.svc:8200", authMount: %s, readerMounts: [kubernetes-gp-wl1]}
+'         "$([ $cap = control-plane ] && echo kubernetes || echo kubernetes-gp-wl1)" >"$W/tv-openbao.values"
+      helm template t platform/tenancy/chart -f platform/tenancy/chart/values.yaml -f platform/tenancy/chart/values-kind.yaml         -f platform/policies/verified-bases.yaml -f "$t" -f "$W/tv-openbao.values" --set capability=$cap         --set global.platform.gitBase=http://gitea-http.gitea.svc:3000         --set global.platform.platformRepo=http://gitea-http.gitea.svc:3000/x/y.git >"$W/tenancy-$(basename "$t" .yaml)-$cap-openbao.yaml" 2>"$W/err"         || fail "render tenancy $t ($cap, openbao): $(head -3 "$W/err")"
     done
   done
   for p in kind managed byo; do
@@ -168,12 +174,17 @@ for f in "$W"/tenancy-*-control-plane.yaml "$W"/tenancy-*-control-plane-managed.
 done; pass "team app Application names include the cluster (D-079)"
 # Component chart dependency versions equal tools/versions.env (D-039).
 declare -A want=([cert-manager]=$CERT_MANAGER_CHART_VERSION [kyverno]=$KYVERNO_CHART_VERSION [external-secrets]=$ESO_CHART_VERSION \
-  [external-secrets-push]=$ESO_CHART_VERSION \
+  [external-secrets-push]=$ESO_CHART_VERSION [kyverno-control-plane]=$KYVERNO_CHART_VERSION [openbao]=$OPENBAO_CHART_VERSION \
   [reloader]=$RELOADER_CHART_VERSION [crossplane]=$CROSSPLANE_CHART_VERSION [cloudnative-pg]=$CNPG_CHART_VERSION)
 for c in "${!want[@]}"; do
   got="$(yq '.dependencies[0].version' "platform/components/$c/Chart.yaml")"
   [ "$got" = "${want[$c]}" ] && pass "$c chart $got = versions.env" || fail "$c chart $got != versions.env ${want[$c]}"
 done
+# OpenBao (D-113): the server image and the tenancy chart's configuration Jobs use one digest-pinned ref, at versions.env.
+obs="$(yq '.openbao.server.image.tag' platform/components/openbao/values.yaml)"; obj="$(yq '.secrets.openbao.image' platform/tenancy/chart/values.yaml)"
+if [[ ! $obs =~ ^$OPENBAO_VERSION@sha256:[0-9a-f]{64}$ ]]; then fail "openbao server image tag '$obs' is not $OPENBAO_VERSION@sha256:<digest> (versions.env)"
+elif [ "$obj" != "quay.io/openbao/openbao:$obs" ]; then fail "tenancy secrets.openbao.image '$obj' != the server image quay.io/openbao/openbao:$obs"
+else pass "OpenBao $OPENBAO_VERSION digest-pinned; server and configuration Jobs agree"; fi
 # Composition functions: the cluster install and the render tests use one ref, <versions.env version>@sha256:<digest> (D-093).
 CPC=platform/components/crossplane-config
 for fn in "goTemplating function-go-templating $FUNCTION_GO_TEMPLATING_VERSION" "autoReady function-auto-ready $FUNCTION_AUTO_READY_VERSION"; do
