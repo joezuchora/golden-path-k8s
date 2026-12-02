@@ -2,13 +2,14 @@
 # Helpers for e2e suites that act on the in-cluster Gitea (D-043) as a developer would: branch, commit, PR, merge.
 # Source it; it opens a port-forward and closes it on exit. Uses the admin credential generated at bootstrap.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/topology.sh"
 jq() { command jq "$@" | tr -d '\r'; }   # the Windows jq build ends lines with CRLF; strip it so values are safe in URLs
 GITEA_PORT="${GITEA_PORT:-13001}"
-kubectl -n gitea port-forward svc/gitea-http "$GITEA_PORT:3000" >/dev/null 2>&1 &
+kc -n gitea port-forward svc/gitea-http "$GITEA_PORT:3000" >/dev/null 2>&1 &
 _gitea_pf=$!
 trap 'kill $_gitea_pf 2>/dev/null || true; [ -n "${_argo_pf:-}" ] && kill $_argo_pf 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do curl -sf "http://127.0.0.1:$GITEA_PORT/api/healthz" >/dev/null 2>&1 && break; sleep 1; done
-_gpw="$(kubectl -n gitea get secret gitea-admin -o jsonpath='{.data.password}' | base64 -d)"
+_gpw="$(kc -n gitea get secret gitea-admin -o jsonpath='{.data.password}' | base64 -d)"
 
 gitea() { # method path [json] → body, then a last line with the HTTP code
   curl -sS -u "gitea_admin:$_gpw" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} \
@@ -54,4 +55,4 @@ pr_merge() {
 commit_statuses() { gitea GET "/repos/$1/commits/$2/statuses?sort=newest" | sed '$d'; }
 
 # Ask Argo CD to regenerate an ApplicationSet now instead of waiting for its poll.
-appset_refresh() { kubectl -n argocd annotate "applicationset/$1" argocd.argoproj.io/application-set-refresh=true --overwrite >/dev/null 2>&1 || true; }
+appset_refresh() { kc -n argocd annotate "applicationset/$1" argocd.argoproj.io/application-set-refresh=true --overwrite >/dev/null 2>&1 || true; }

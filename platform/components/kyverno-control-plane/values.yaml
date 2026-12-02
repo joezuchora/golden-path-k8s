@@ -1,0 +1,14 @@
+# Set by components-control-plane (D-078, D-118): true only when the cluster hosts the control plane without workloads.
+global:
+  platform:
+    controlPlaneOnly: false
+# Coordinates come from repo-coords.env via render-repo-coords.sh.
+docsBase: https://github.com/joezuchora/golden-path-k8s/blob/main/docs/policies
+# Same sizing as the workloads install (platform/components/kyverno).
+kyverno:
+  admissionController:
+    replicas: 1
+    container: {resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 768Mi}}}
+  backgroundController: {resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}}
+  cleanupController: {resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}}
+  reportsController: {resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}}

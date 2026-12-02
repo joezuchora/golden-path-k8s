@@ -1,0 +1,13 @@
+apiVersion: v2
+name: openbao
+description: >-
+  The cross-cluster secret broker of the local split topology (D-113, ADR-0015), the local stand-in for each team's Key
+  Vault. Renders nothing unless the cluster Secret's platform-values set openbao.enabled (split kind only; collapsed kind
+  keeps D-064's vault namespaces). The dependency version must equal tools/versions.env.
+type: application
+version: 0.1.0
+dependencies:
+  - name: openbao
+    repository: https://openbao.github.io/openbao-helm
+    version: 0.30.7
+    condition: openbao.enabled

@@ -6,10 +6,30 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 export PATH := $(ROOT)/.bin:$(PATH)
 # The kind targets use their own kubeconfig, refreshed from kind, so a change of the global current context (for example
 # Docker Desktop's own Kubernetes) can't redirect them. Use it yourself with: export KUBECONFIG=$$PWD/.kube/golden-path.yaml
-export KUBECONFIG := $(ROOT)/.kube/golden-path.yaml
-KUBECONFIG_REFRESH = @mkdir -p $(ROOT)/.kube && kind export kubeconfig --name golden-path --kubeconfig $(KUBECONFIG) >/dev/null \
-	|| { echo "FAIL: no kind cluster 'golden-path' (run make kind-up)"; exit 1; }
+# TOPOLOGY (D-112, ADR-0015): collapsed (default, one cluster golden-path) or split (gp-control + gp-wl1, own kubeconfig).
+TOPOLOGY ?= collapsed
+export TOPOLOGY
+ifeq ($(TOPOLOGY),split)
+KIND_CLUSTERS := gp-control gp-wl1
+KIND_CONTEXT := kind-gp-control
+KIND_WL_CONTEXT := kind-gp-wl1
+WL_CLUSTER := gp-wl1
+export KUBECONFIG := $(ROOT)/.kube/gp-split.yaml
+else
+KIND_CLUSTERS := golden-path
 KIND_CONTEXT := kind-golden-path
+KIND_WL_CONTEXT := kind-golden-path
+WL_CLUSTER := in-cluster
+export KUBECONFIG := $(ROOT)/.kube/golden-path.yaml
+endif
+KUBECONFIG_REFRESH = @mkdir -p $(ROOT)/.kube && for c in $(KIND_CLUSTERS); do kind export kubeconfig --name $$c --kubeconfig $(KUBECONFIG) >/dev/null || { echo "FAIL: no kind cluster '$$c' (run make kind-up TOPOLOGY=$(TOPOLOGY))"; exit 1; }; done; kubectl config use-context $(KIND_CONTEXT) >/dev/null
+# The e2e suites address the control cluster (Argo CD, Gitea, tenant namespaces) and the workload cluster (app namespaces)
+# separately; in collapsed both are the one cluster (tests/e2e/lib/topology.sh).
+export GP_CTX_CONTROL := $(KIND_CONTEXT)
+export GP_CTX_WORKLOADS := $(KIND_WL_CONTEXT)
+export GP_WL_CLUSTER := $(WL_CLUSTER)
+# Relative path: a Windows drive letter would clash with the path:context separator.
+CHAINSAW_CLUSTERS = --kube-context $(KIND_CONTEXT) --cluster workloads=$(patsubst $(ROOT)/%,%,$(KUBECONFIG)):$(KIND_WL_CONTEXT)
 # What a run tested (D-069): the revision, whether the tree was dirty, and the CI-built fixture digests.
 EVIDENCE = mkdir -p .e2e-reports && { echo "revision: $$(git rev-parse HEAD)$$(git diff --quiet HEAD || echo ' (dirty)')"; \
 	echo "date: $$(date -u +%Y-%m-%dT%H:%M:%SZ)"; cat tests/e2e/lib/images.env | grep -v '^\#'; } >.e2e-reports/evidence.txt && cat .e2e-reports/evidence.txt
@@ -38,14 +58,14 @@ tools: ## Install pinned, checksum-verified CLIs into ./.bin
 preflight: ## Check Docker, memory (>=8 GiB) and cgroup v2 before kind-up
 	bash infra/kind/bootstrap.sh preflight
 
-kind-up: tools ## Create the kind platform (preflight → cluster → Cilium → GitOps)
+kind-up: tools ## Create the kind platform (preflight → cluster → Cilium → GitOps): make kind-up [TOPOLOGY=collapsed|split]
 	bash infra/kind/bootstrap.sh up
 
 kind-sync: ## Re-apply Argo CD's values and push the tracked working tree to the in-cluster Gitea
 	$(KUBECONFIG_REFRESH)
 	bash infra/kind/bootstrap.sh sync-git
 
-kind-down: ## Delete the kind cluster
+kind-down: ## Delete the kind cluster(s) of TOPOLOGY
 	bash infra/kind/bootstrap.sh down
 
 validate: tools ## All static checks
@@ -66,13 +86,13 @@ e2e: tools ## Run one Chainsaw journey on kind: make e2e JOURNEY=<dir>
 	@[ -n "$(JOURNEY)" ] || { echo "usage: make e2e JOURNEY=<dir>  (one of: $(E2E_DIRS))"; exit 2; }
 	@[ -d tests/e2e/$(JOURNEY) ] || { echo "no such journey: tests/e2e/$(JOURNEY)"; exit 2; }
 	@mkdir -p .e2e-reports
-	chainsaw test --kube-context $(KIND_CONTEXT) --test-dir tests/e2e/$(JOURNEY) --config tests/e2e/chainsaw-config.yaml --no-color
+	chainsaw test $(CHAINSAW_CLUSTERS) --test-dir tests/e2e/$(JOURNEY) --config tests/e2e/chainsaw-config.yaml --no-color
 
 e2e-all: tools ## Run every Chainsaw suite on kind
 	$(KUBECONFIG_REFRESH)
 	@$(EVIDENCE)
 	@mkdir -p .e2e-reports
-	chainsaw test --kube-context $(KIND_CONTEXT) --test-dir tests/e2e --config tests/e2e/chainsaw-config.yaml --no-color
+	chainsaw test $(CHAINSAW_CLUSTERS) --test-dir tests/e2e --config tests/e2e/chainsaw-config.yaml --no-color
 
 # AKS (D-083, D-084): every target goes through infra/aks/aks.sh, which enforces the subscription confirmation, the
 # timeouts, the teardown owner and the teardown check. GP_ENV selects infra/envs/<env> (default sandbox).

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: kyverno-control-plane
+description: >-
+  Admission on the control plane (D-118): the tenant-namespace-xrs-only policy, which keeps tenant namespaces to XRs, and
+  Kyverno itself on a control-plane-only cluster (split kind, split AKS). On a cluster that also hosts workloads (collapsed
+  kind) the workloads Kyverno install serves the policy, so the dependency renders nothing there.
+  The dependency version must equal tools/versions.env.
+type: application
+version: 0.1.0
+dependencies:
+  - name: kyverno
+    repository: https://kyverno.github.io/kyverno/
+    version: 3.9.2
+    condition: global.platform.controlPlaneOnly
