@@ -8,6 +8,16 @@ approved separately and is done only when every exit criterion passes. Gaps the 
 **Contributions welcome** on the items marked *help wanted*. Each needs a D-entry, an F-entry for any external fact
 (fetched from its primary source), and a test that proves it, the same as the rest of the repo.
 
+## Local deployment target (ADR-0015)
+
+Each slice is its own PR, approved separately. The [plan of record](docs/superpowers/plans/2026-12-01-local-deployment-model.md) has the exit criteria.
+
+| Item | Why | Source |
+|---|---|---|
+| Slice 1: `TOPOLOGY=split` on kind (`gp-control` + `gp-wl1`), OpenBao as the cross-cluster secret broker, ADR-0001's isolation check run locally, split memory measured | Proves the control/workload split at $0 before AKS | D-112, D-113, D-116 |
+| Slice 2: local foundations in Terraform with a plan, apply and destroy round trip | Terraform has never been applied anywhere | D-114 |
+| Slice 3: Keycloak realm in Git, API-server OIDC trust, Argo CD SSO, cross-tenant deny for OIDC users in both topologies | Group RBAC, not only ServiceAccounts | D-115 |
+
 ## Phase 4: AKS
 
 | Item | Why | Source |
