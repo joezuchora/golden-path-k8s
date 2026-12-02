@@ -23,12 +23,14 @@ cleanup() {
   kill "$_gitea_pf" 2>/dev/null || true
 }
 trap cleanup EXIT
-fixture() { # <labels json>: (re)register the fixture with these labels and the kind Secret's annotations
+fixture() { # <labels json>: (re)register the fixture with these labels and the workload cluster Secret's annotations; its
+  # config carries no credential, so the real cluster's token is never copied to the fake server's Secret.
   kc -n argocd get secret "cluster-$GP_WL_CLUSTER" -o json \
     | jq --arg n "$FAKE" --arg s "$SERVER" --argjson l "$1" '.metadata = {name: ("cluster-" + $n), namespace: "argocd",
           labels: ({"argocd.argoproj.io/secret-type": "cluster", "platform.example.org/hosts-workloads": "true"} + $l),
           annotations: .metadata.annotations}
-        | .data.name = ($n | @base64) | .data.server = ($s | @base64)' \
+        | .data.name = ($n | @base64) | .data.server = ($s | @base64)
+        | .data.config = ("{\"tlsClientConfig\":{\"insecure\":false}}" | @base64)' \
     | kc apply -f - >/dev/null
   for as in $(kc -n argocd get applicationsets -o name); do
     kc -n argocd annotate "$as" argocd.argoproj.io/application-set-refresh=true --overwrite >/dev/null
