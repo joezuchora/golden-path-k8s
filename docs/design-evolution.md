@@ -303,3 +303,24 @@ The external-link check got stricter about waiting. D-106 added retries with bac
 retried one link at a time, so when docs.cilium.io throttled the shared runner, three of its links failed one after
 another. D-110 makes the check wait what the server asks in `Retry-After`, plus a small buffer, and apply that wait to
 every link on the host.
+
+## 2026-12-01: Local becomes a deployment target (D-002 → D-112, D-113 to D-117)
+
+**Original intent.** kind was the test harness: one collapsed cluster carrying both capability labels, because two clusters
+didn't fit a laptop (D-002). The control/workload split, a cross-cluster secret broker, group-based RBAC and a Terraform
+apply were all left for AKS, so ADR-0001's isolation check "deliberately doesn't run on kind".
+
+**What changed.** The owner's workstation, with 31.2 GiB for the engine, now runs the collapsed platform from zero and passes
+every suite (F75); one cluster peaks at 5.97 GiB (F49). That made the laptop argument for collapsing worth re-testing, and left the architecture's central claims unproven until Azure
+money is spent.
+
+**Decision.** Local is a deployment target with two topologies ([ADR-0015](adr/0015-local-deployment-target.md)). `collapsed`
+stays the default and the per-PR gate; `split` (`gp-control` + `gp-wl1`) mirrors AKS (D-112). Each local component names the
+AKS component it imitates: OpenBao for Key Vault as the cross-cluster broker (D-113), Terraform kind, helm and kubernetes
+providers for the azurerm foundation (D-114), Keycloak for Entra ID (D-115). The draft recommended Dex, which Argo CD already bundles,
+expecting a lower laptop and CI cost (not measured); the owner chose Keycloak because it is a full IdP with realms and
+groups, closer to Entra. Split runs in CI on
+path-filtered PRs and nightly until its memory is measured (D-116).
+
+**Why it matters.** The contract is the same in both topologies; only the tools behind it change. Proving the mechanism
+locally means the AKS run only has to prove what is specific to Azure.
