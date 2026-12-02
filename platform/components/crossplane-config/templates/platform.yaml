@@ -125,6 +125,8 @@ kind: EnvironmentConfig
 metadata: {name: local-platform}
 data:
   tenantId: local
+  # loadBalancer when apps run on another cluster than their databases (split, D-121); default: in-cluster Service DNS.
+  databaseExposure: {{ .Values.local.databaseExposure | default "clusterService" | quote }}
   workloadIssuers:
     shared:
       {{- range (.Values.local.issuers | default (list (dict "cluster" "in-cluster" "issuer" .Values.local.issuer))) }}
@@ -149,6 +151,10 @@ rules:
     verbs: ["*"]
   - apiGroups: [external-secrets.io]
     resources: [pushsecrets]
+    verbs: ["*"]
+  # The database endpoint a workload cluster reaches (split, D-121).
+  - apiGroups: [""]
+    resources: [services]
     verbs: ["*"]
   # Compositions read the XR's Namespace (ExtraResources) to derive tags (ADR-0007, F36).
   - apiGroups: [""]

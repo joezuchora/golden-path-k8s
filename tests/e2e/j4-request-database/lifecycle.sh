@@ -35,16 +35,23 @@ client_up
 out="$(wait_http hello-team-a-dev.apps.kind.test /readyz 200 180 || true)"
 check "readiness is a real query through the brokered credential: /readyz says '$out'" "[[ \"$out\" == *'database query ok'* ]]"
 if is_split; then
-  # OpenBao (D-113): team-b's reader can't log in as team-a's reader, and with its own role can't read team-a's mount.
-  # Positive control: team-a's reader logs in with its own role and reads the key.
-  tb="$(kw -n team-b-dev create token eso-vault-reader --duration 10m)"; ta="$(kw -n $A create token eso-vault-reader --duration 10m)"
+  # OpenBao (D-113): team-b's reader can't log in as team-a's reader, and with its own role can't read team-a's mount; team-a's
+  # reader can read but not write. Positive control: team-a's reader logs in with its own role and reads the key.
   mnt="kubernetes-$GP_WL_CLUSTER"
-  check "control: team-a's reader logs in to its own role and reads orders-db" "t=\$(bao_login $mnt tenant-team-a-dev-reader \"\$ta\") && [ \"\$(bao_read \"\$t\" kv-team-a-dev orders-db)\" = 200 ]"
-  check "cross-tenant: team-b's reader can't log in as team-a's reader" "! bao_login $mnt tenant-team-a-dev-reader \"\$tb\" >/dev/null 2>&1"
-  check "cross-tenant: team-b's reader, with its own role, can't read team-a's mount" "t=\$(bao_login $mnt tenant-team-b-dev-reader \"\$tb\") && [ \"\$(bao_read \"\$t\" kv-team-a-dev orders-db)\" = 403 ]"
-  check "cross-tenant: team-a's reader can't write its own mount" "t=\$(bao_login $mnt tenant-team-a-dev-reader \"\$ta\") && [ \"\$(curl -s -o /dev/null -w '%{http_code}' -H \"X-Vault-Token: \$t\" -X POST -d '{\"data\":{\"x\":\"y\"}}' http://127.0.0.1:$BAO_PORT/v1/kv-team-a-dev/data/orders-db)\" = 403 ]"
-  check "developers can't mint the store identities' tokens or read the delivered secret" "[ \"\$(kw auth can-i create serviceaccounts/token -n $A --as dev-a --as-group team-a)\" = no ] && [ \"\$(kc auth can-i create serviceaccounts/token -n $T --as dev-a --as-group team-a)\" = no ] && [ \"\$(kw auth can-i get secrets -n $A --as dev-a --as-group team-a)\" = no ]"
-  unset ta tb
+  ta="$(kw -n $A create token eso-vault-reader --duration 10m)"; tb="$(kw -n team-b-dev create token eso-vault-reader --duration 10m)"
+  ra="$(bao_login "$mnt" tenant-team-a-dev-reader "$ta" 2>/dev/null || true)"
+  rb="$(bao_login "$mnt" tenant-team-b-dev-reader "$tb" 2>/dev/null || true)"
+  cross="$(bao_login "$mnt" tenant-team-a-dev-reader "$tb" 2>/dev/null || true)"
+  read_a="$( [ -n "$ra" ] && bao_read "$ra" kv-team-a-dev orders-db || echo no-login)"
+  read_b="$( [ -n "$rb" ] && bao_read "$rb" kv-team-a-dev orders-db || echo no-login)"
+  write_a="$( [ -n "$ra" ] && curl -s -o /dev/null -w '%{http_code}' -H "X-Vault-Token: $ra" -X POST -d '{"data":{"x":"y"}}' "http://127.0.0.1:$BAO_PORT/v1/kv-team-a-dev/data/orders-db" || echo no-login)"
+  check "control: team-a's reader logs in to its own role and reads orders-db ($read_a)" '[ "$read_a" = 200 ]'
+  check "cross-tenant: team-b's reader can't log in as team-a's reader" '[ -z "$cross" ]'
+  check "cross-tenant: team-b's reader, with its own role, can't read team-a's mount ($read_b)" '[ "$read_b" = 403 ]'
+  check "team-a's reader can't write its own mount ($write_a)" '[ "$write_a" = 403 ]'
+  dev="$(kw auth can-i create serviceaccounts/token -n $A --as dev-a --as-group team-a 2>/dev/null || true)/$(kc auth can-i create serviceaccounts/token -n $T --as dev-a --as-group team-a 2>/dev/null || true)/$(kw auth can-i get secrets -n $A --as dev-a --as-group team-a 2>/dev/null || true)"
+  check "developers can't mint the store identities' tokens or read the delivered secret ($dev)" '[ "$dev" = no/no/no ]'
+  unset ta tb ra rb cross
 else
   check "cross-tenant: team-b's secret reader can't read team-a's vault" "[ \"\$(kc auth can-i get secrets -n $V --as system:serviceaccount:team-b-dev:eso-vault-reader)\" = no ]"
   check "developers can't read the vault or the delivered secret" "[ \"\$(kc auth can-i get secrets -n $V --as dev-a --as-group team-a)\" = no ] && [ \"\$(kw auth can-i get secrets -n $A --as dev-a --as-group team-a)\" = no ]"

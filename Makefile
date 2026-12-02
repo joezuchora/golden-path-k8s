@@ -25,6 +25,7 @@ endif
 KUBECONFIG_REFRESH = @mkdir -p $(ROOT)/.kube && for c in $(KIND_CLUSTERS); do kind export kubeconfig --name $$c --kubeconfig $(KUBECONFIG) >/dev/null || { echo "FAIL: no kind cluster '$$c' (run make kind-up TOPOLOGY=$(TOPOLOGY))"; exit 1; }; done; kubectl config use-context $(KIND_CONTEXT) >/dev/null
 # The e2e suites address the control cluster (Argo CD, Gitea, tenant namespaces) and the workload cluster (app namespaces)
 # separately; in collapsed both are the one cluster (tests/e2e/lib/topology.sh).
+export GP_KUBECONFIG := $(KUBECONFIG)
 export GP_CTX_CONTROL := $(KIND_CONTEXT)
 export GP_CTX_WORKLOADS := $(KIND_WL_CONTEXT)
 export GP_WL_CLUSTER := $(WL_CLUSTER)
