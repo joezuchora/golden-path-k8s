@@ -15,7 +15,7 @@ the AKS design's central claims can't be checked there:
   Secret on a workload-only cluster", is scoped to split AKS and "deliberately doesn't run on kind". D-002 collapsed kind to
   one cluster because two clusters didn't fit a laptop. On the owner's current workstation (Docker Desktop on WSL2, 31.2 GiB
   for the engine, 8 CPUs) the collapsed platform comes up from zero in 15m41s and `make e2e-all` passes 8 of 8 suites in
-  18m18s, so memory is no longer the obvious blocker. The F49 peak is 5.97 GiB for one cluster; a split peak is unmeasured.
+  18m18s (F75). That run didn't sample memory, so whether two clusters fit is still open. The F49 peak is 5.97 GiB for one cluster; a split peak is unmeasured.
 - **A cross-cluster secret broker.** On AKS, Key Vault carries connection details from the control cluster's PushSecret to
   the workload cluster's ExternalSecret (ADR-0002). On kind, a `vault-<team>-<env>` namespace on the same cluster stands in
   for it (D-064). A namespace can't span two clusters.
@@ -60,7 +60,7 @@ decisions; the slices prove them.
 | Option | Pros | Cons | Cost / operational load |
 |---|---|---|---|
 | **AKS-native:** `infra/envs/sandbox` (Terraform, azurerm) | The production foundation | Applying it costs money | Azure charges |
-| **Terraform: kind + helm + kubernetes providers in a local env** | The same engine as AKS (D-088); `plan`, `apply`, `destroy` are proven end to end at $0 | The kind provider is a community fork, not HashiCorp or partner tier (F74): a supply-chain trust decision; two bootstrap paths until parity | Pinned, checksum-locked providers (D-048) |
+| **Terraform: kind + helm + kubernetes providers in a local env** | The same engine as AKS (D-088); `plan`, `apply`, `destroy` are proven end to end at $0 | The kind provider is a community fork owned by an individual account (F74): a supply-chain trust decision; two bootstrap paths until parity | Pinned, checksum-locked providers (D-048) |
 | Keep `bootstrap.sh` only | Proven; no new dependency | Terraform is never applied anywhere | None |
 | OpenTofu | Open-source engine | D-088 already chose Terraform; two engines in one repo | Another pinned CLI |
 
@@ -68,8 +68,8 @@ decisions; the slices prove them.
 | Option | Pros | Cons | Cost / operational load |
 |---|---|---|---|
 | **AKS-native:** Microsoft Entra ID groups with Azure RBAC for Kubernetes and Argo CD SSO | The production IdP | Not available offline or at $0 for a reference repo | Entra tenant |
-| **Keycloak (owner's choice)** | A full IdP with realms, users and groups, closer to Entra; a realm imports from a JSON file at startup, so it can be declared in Git (F71); CNCF Incubating (F71); Argo CD documents it as an OIDC provider with a `groups` claim and group RBAC (F71) | Heavier on memory and start-up time than Dex; another stateful component; no Chainguard free-tier image (F73) | One Deployment plus its database |
-| Dex (recommended in the draft) | Lighter; Argo CD already bundles it (F71); CNCF Sandbox (F71) | A federating OIDC broker, not a full IdP: users and groups are static or come from upstream connectors | Lowest |
+| **Keycloak (owner's choice)** | A full IdP with realms, users and groups, closer to Entra; a realm imports from a JSON file at startup, so it can be declared in Git (F71); CNCF Incubating (F71); Argo CD documents it as an OIDC provider with a `groups` claim and group RBAC (F71) | Another stateful component with its own database; memory and start-up time unmeasured until slice 3; no Chainguard free-tier image (F73) | One Deployment plus its database |
+| Dex (recommended in the draft) | Argo CD already bundles it (F71); CNCF Sandbox (F71); the draft expected it to cost less on a laptop and in CI (not measured) | An OIDC identity service in front of upstream connectors; local users are static entries in its config or added through its gRPC API (F71) | No new image beyond Argo CD's |
 
 The Kubernetes API servers trust the IdP through structured authentication configuration (`--authentication-config`), which
 is stable since Kubernetes v1.34, takes several JWT issuers, and maps the username and groups claims (F72). The kind node
@@ -111,10 +111,13 @@ admission, so it needs a major contract bump), and persistent k3s or Talos on ha
   mechanism, and the AKS run tests only what is Azure-specific.
 - Negative / accepted trade-offs: two topologies and, until parity is proven, two bootstrap paths to maintain. OpenBao and
   Keycloak add two stateful components that use upstream images pinned by digest rather than Chainguard images (F73). The kind
-  Terraform provider is community maintained (F74). Keycloak costs more memory and start-up time than Dex would; it's measured
-  in slice 3 and counts against the runner budget. Split may not fit the 16 GB public runner; it is measured before it gates.
+  Terraform provider is community maintained (F74). Keycloak's memory and start-up time are unmeasured; slice 3 measures them and
+  they count against the runner budget. Split may not fit the 16 GB public runner; it is measured before it gates.
 - Negative: the bearer token for `argocd-manager` is a stored spoke credential on the hub (in a Secret, never in Git), which
   D-085 removed on AKS. It is scoped by a ClusterRole and exists only in local split.
+- Negative: OpenBao's remote-cluster Kubernetes auth needs either a stored reviewer token from `gp-wl1` on the hub or
+  `system:auth-delegator` for each client (F70). D-113 takes the second: each ESO ServiceAccount gets a ClusterRoleBinding
+  that lets it create TokenReviews and SubjectAccessReviews on its own cluster, and the hub stores no second spoke credential.
 - Escape hatch: `TOPOLOGY=collapsed` keeps today's single-cluster flow and D-064's namespace broker unchanged.
 
 ## Fitness check
