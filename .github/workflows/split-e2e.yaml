@@ -11,6 +11,11 @@ on:
       - platform/tenancy/**
       - platform/components/openbao/**
       - platform/components/kyverno-control-plane/**
+      - platform/components/crossplane-config/**
+      - platform/components/cilium/**
+      - charts/golden-service/**
+      - scripts/idp-diagnose.sh
+      - Makefile
       - tests/e2e/**
       - .github/workflows/split-e2e.yaml
   schedule:
@@ -44,9 +49,16 @@ jobs:
       - run: make kind-up
       - name: make e2e (one suite)
         run: make e2e JOURNEY="$SUITE"
-      - name: Peak memory of the kind node containers (D-116)
+      # Each node container's cgroup v2 memory.peak since it started; their sum is an upper bound on the split's peak (D-116).
+      - name: Peak memory of the kind node containers (cgroup memory.peak)
         if: always()
-        run: docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | grep -E '^gp-' || true
+        run: |
+          total=0
+          for n in $(docker ps --format '{{.Names}}' | grep -E '^gp-'); do
+            p="$(docker exec "$n" cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0)"
+            echo "$n $(awk -v b="$p" 'BEGIN{printf "%.2f GiB", b/1073741824}')"; total=$((total + p))
+          done
+          echo "sum of per-node peaks: $(awk -v b="$total" 'BEGIN{printf "%.2f GiB", b/1073741824}')"
       - name: Diagnostics on failure
         if: failure()
         run: |

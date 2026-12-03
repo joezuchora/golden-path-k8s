@@ -7,6 +7,8 @@ set -euo pipefail
 . ../lib/topology.sh
 fail=0
 if ! is_split; then echo "SKIP collapsed topology: one cluster hosts both capabilities by design (ADR-0001)"; exit 0; fi
+# Every workload-side probe below treats "no output" as "absent", so first prove the workload cluster answers.
+MSYS_NO_PATHCONV=1 kw get --raw /readyz >/dev/null || { echo "FAIL the workload cluster doesn't answer, so the isolation probes would prove nothing"; exit 1; }
 crds() { "$1" get crd -o name | sed 's|.*/||' | grep -E '\.(crossplane\.io|upbound\.io)$|^providerconfigs\.|\.cnpg\.io$' || true; }
 probe() { # description command-that-prints-findings
   local c w

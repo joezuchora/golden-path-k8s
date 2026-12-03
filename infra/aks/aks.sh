@@ -181,7 +181,8 @@ cluster_secret() {
       annotations: {"platform.example.org/profile": $profile, "platform.example.org/platform-repo": $repo,
         "platform.example.org/platform-revision": $rev, "platform.example.org/git-base": "https://github.com",
         "platform.example.org/deploy-repo-template": $tmpl,
-        "platform.example.org/platform-values": $pv, "platform.example.org/tenancy-values": $tv}},
+        "platform.example.org/platform-values": $pv, "platform.example.org/tenancy-values": $tv,
+        "platform.example.org/golden-service-values": "{\"platform\":{\"dependencyEgress\":\"none\",\"dependencyCIDRs\":[]}}"}},
     stringData: {name: $name, server: $server, config: $config}}' | k control apply -f - >/dev/null
   echo "  cluster-$1 ($2): labels $(echo "$5" | jq -c 'keys'), profile $6"
 }

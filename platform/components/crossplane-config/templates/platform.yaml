@@ -152,10 +152,12 @@ rules:
   - apiGroups: [external-secrets.io]
     resources: [pushsecrets]
     verbs: ["*"]
-  # The database endpoint a workload cluster reaches (split, D-121).
+  {{- if eq $p "local" }}
+  # The database endpoint a workload cluster reaches (split, D-121); only the local composition composes Services.
   - apiGroups: [""]
     resources: [services]
     verbs: ["*"]
+  {{- end }}
   # Compositions read the XR's Namespace (ExtraResources) to derive tags (ADR-0007, F36).
   - apiGroups: [""]
     resources: [namespaces]

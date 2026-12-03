@@ -14,4 +14,4 @@ kw() { kubectl --kubeconfig "$GP_KUBECONFIG" --context "$GP_CTX_WORKLOADS" "$@";
 is_split() { [ "$GP_CTX_CONTROL" != "$GP_CTX_WORKLOADS" ]; }
 # wl_kubeconfig <file>: a kubeconfig whose current context is the workload cluster, for tools that use the current context
 # (scripts/idp-diagnose.sh, as a developer runs it against the cluster their app is on).
-wl_kubeconfig() { kubectl --kubeconfig "$GP_KUBECONFIG" config view --raw >"$1" && kubectl --kubeconfig "$1" config use-context "$GP_CTX_WORKLOADS" >/dev/null; }
+wl_kubeconfig() { (umask 077; kubectl --kubeconfig "$GP_KUBECONFIG" config view --raw >"$1") && kubectl --kubeconfig "$1" config use-context "$GP_CTX_WORKLOADS" >/dev/null; }
