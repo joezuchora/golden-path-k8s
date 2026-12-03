@@ -20,7 +20,7 @@ done <"$ROOT/tools/versions.env"
 TOPOLOGY="${TOPOLOGY:-collapsed}"
 case "$TOPOLOGY" in
   collapsed) CONTROL=golden-path; WORKLOADS=golden-path; CLUSTERS=(golden-path); MIN_DEFAULT=8 ;;   # measured peak 5.97 GiB (F49)
-  # Split runs two clusters; the requirement is provisional until its peak is measured (D-116).
+  # Split runs two clusters: working set up to 8.4 GiB, every suite passes on the 16 GB runner (F77, D-116).
   split) CONTROL=gp-control; WORKLOADS=gp-wl1; CLUSTERS=(gp-control gp-wl1); MIN_DEFAULT=12 ;;
   *) echo "TOPOLOGY must be collapsed or split (got '$TOPOLOGY')"; exit 2 ;;
 esac
