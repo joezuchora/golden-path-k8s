@@ -223,6 +223,8 @@ resource "helm_release" "argocd" {
     file("${local.root}/platform/bootstrap/argocd-values.yaml"),
     file("${local.root}/platform/bootstrap/argocd-values-kind.yaml"),
   ]
+  # Split: the hub's application controller caches both clusters' resources (OOM-killed at 1 GiB, D-119).
+  set     = local.split ? [{ name = "controller.resources.limits.memory", value = "2Gi" }] : []
   timeout = 600
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
