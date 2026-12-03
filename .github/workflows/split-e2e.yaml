@@ -11,6 +11,7 @@ on:
       - platform/tenancy/**
       - platform/components/openbao/**
       - platform/components/kyverno-control-plane/**
+      - platform/components/keycloak/**
       - platform/components/crossplane-config/**
       - platform/components/cilium/**
       - charts/golden-service/**

@@ -5,6 +5,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: openbao-lb
+  labels: {platform.example.org/fixed-ip: "true"}   # drawn from the reserved fixed-address pool (D-123)
   annotations: {lbipam.cilium.io/ips: {{ .Values.openbao.loadBalancerIP | quote }}}
 spec:
   type: LoadBalancer

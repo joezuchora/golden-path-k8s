@@ -101,7 +101,23 @@ lb_pool() {
   prefix="$(kind_prefix)"
   case "$TOPOLOGY/$c" in split/gp-control) hi=223 ;; split/gp-wl1) lo=224 ;; esac   # control fits one /27 (D-121)
   echo "kind network $prefix.0.0/16 → $c LoadBalancer pool $prefix.255.$lo-$prefix.255.$hi"
-  sed -e "s/172\.18\./$prefix./g" -e "s/255\.200$/255.$lo/" -e "s/255\.250$/255.$hi/" "$ROOT/platform/components/cilium/lb-pool-kind.yaml" | kc "$c" apply -f -
+  if [ "$c" = "$CONTROL" ]; then
+    # .210 (OpenBao) and .211 (Keycloak's issuer) are fixed platform addresses: their own pool, drawn from only by Services
+    # labelled platform.example.org/fixed-ip, so no gateway or database endpoint can take them first (D-123).
+    sed -e "s/172\.18\./$prefix./g" -e "s/255\.200$/255.$lo/" -e "s/255\.250$/255.$hi/" \
+        -e "s/^    - start: $prefix\.255\.$lo$/    - start: $prefix.255.$lo\n      stop: $prefix.255.209\n    - start: $prefix.255.212/" \
+        "$ROOT/platform/components/cilium/lb-pool-kind.yaml" | kc "$c" apply -f -
+    kc "$c" apply -f - <<EOF
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata: {name: kind-platform-fixed}
+spec:
+  blocks: [{start: $prefix.255.210, stop: $prefix.255.211}]
+  serviceSelector: {matchLabels: {platform.example.org/fixed-ip: "true"}}
+EOF
+  else
+    sed -e "s/172\.18\./$prefix./g" -e "s/255\.200$/255.$lo/" -e "s/255\.250$/255.$hi/" "$ROOT/platform/components/cilium/lb-pool-kind.yaml" | kc "$c" apply -f -
+  fi
   [ "$TOPOLOGY" = split ] && kc "$c" apply -f "$ROOT/platform/components/cilium/l2-policy-kind.yaml"
   return 0
 }

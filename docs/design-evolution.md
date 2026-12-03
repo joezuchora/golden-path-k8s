@@ -339,3 +339,17 @@ still checks XRs only on clusters that host workloads (D-118).
 
 **Why it matters.** This is the reason to run the split locally: an architecture claim that was only ever checked on one
 cluster had a hole that a second cluster exposed in an afternoon, at $0.
+
+## 2026-12-03: Keycloak, and why the API servers accept team groups only (D-115 → D-123)
+
+**Original intent.** D-115 planned to configure the API servers with kubeadm patches and to give the team files' group IDs
+a `local` mapping, as Entra group IDs are on AKS.
+
+**What building it found.** The structured authentication configuration reloads itself when its file changes (F78), so it
+can be written once Keycloak's CA exists, without recreating clusters; patches at cluster creation would need the CA first.
+And mapping Keycloak groups unprefixed lets the existing tenancy grants apply as they are, but a review showed that a
+deny-list of `system:` names isn't enough: kubeadm binds `kubeadm:cluster-admins` to cluster-admin (F78).
+
+**Decision.** The API servers accept a Keycloak token only if every group is a `team-*` group (an allowlist), and J6 proves
+that tokens in `kubeadm:cluster-admins` or `system:masters` are rejected (D-123). Argo CD has no equivalent filter, so the
+realm is a trust root, reviewed like any other change in Git.
