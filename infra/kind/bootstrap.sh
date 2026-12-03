@@ -101,6 +101,13 @@ lb_pool() {
   prefix="$(kind_prefix)"
   case "$TOPOLOGY/$c" in split/gp-control) hi=223 ;; split/gp-wl1) lo=224 ;; esac   # control fits one /27 (D-121)
   echo "kind network $prefix.0.0/16 → $c LoadBalancer pool $prefix.255.$lo-$prefix.255.$hi"
+  # The Cilium operator registers its CRDs shortly after the agents roll out; wait for them (the Terraform path gets here
+  # right after helm returns, D-122).
+  local crd
+  for crd in ciliumloadbalancerippools.cilium.io ciliuml2announcementpolicies.cilium.io; do
+    for _ in $(seq 1 60); do kc "$c" get crd "$crd" >/dev/null 2>&1 && break; sleep 5; done
+    kc "$c" wait --for condition=Established "crd/$crd" --timeout=120s >/dev/null
+  done
   if [ "$c" = "$CONTROL" ]; then
     # .210 (OpenBao) and .211 (Keycloak's issuer) are fixed platform addresses: their own pool, drawn from only by Services
     # labelled platform.example.org/fixed-ip, so no gateway or database endpoint can take them first (D-123).
