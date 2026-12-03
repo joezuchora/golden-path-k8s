@@ -5,7 +5,9 @@
 #   2. Kubernetes API, workload cluster: dev-a reads team-a-dev, is denied team-b-dev and cluster-scoped reads; dev-b the reverse
 #   3. Kubernetes API, control cluster: dev-a reads tenant-team-a-dev and is denied tenant-team-b-dev
 #   4. Argo CD API with the same token: dev-a sees project team-a and its XR app, gets 403 on team-b's
-#   5. no developer path needs cluster-admin: neither developer can create anything in its own namespace
+#   5. no developer path needs cluster-admin: neither developer can create Deployments or read Secrets in its own namespace
+#   6. a Keycloak identity in a privileged-sounding group (kubeadm:cluster-admins, system:masters) is rejected outright:
+#      the API servers accept team-* groups only (D-123); the temporary user and groups are removed afterwards
 # Tokens and passwords are never printed.
 set -euo pipefail
 . ../lib/topology.sh; . ../lib/argocd.sh
@@ -70,4 +72,38 @@ code() { argo "$1" GET "$2" | tail -1; }
 echo "== 5. no developer path needs cluster-admin; changes go through Git"
 [ "$(can "$GP_CTX_WORKLOADS" "$TA" create deployments -n team-a-dev)" = no ] && ok "dev-a can't create Deployments in its own namespace" || bad "dev-a can create Deployments"
 [ "$(can "$GP_CTX_WORKLOADS" "$TA" get secrets -n team-a-dev)" = no ] && ok "dev-a can't read Secrets in its own namespace" || bad "dev-a can read Secrets"
+[ "$(can "$GP_CTX_WORKLOADS" "$TB" create deployments -n team-b-dev)" = no ] && ok "dev-b can't create Deployments in its own namespace" || bad "dev-b can create Deployments"
+[ "$(can "$GP_CTX_WORKLOADS" "$TB" get secrets -n team-b-dev)" = no ] && ok "dev-b can't read Secrets in its own namespace" || bad "dev-b can read Secrets"
+
+echo "== 6. a privileged group name in Keycloak gets nothing"
+KC="https://127.0.0.1:$KC_PORT"
+adm() { # method path [json]: the Keycloak admin API as the platform's Keycloak admin (test setup only)
+  curl -s --cacert "/tmp/j6-kc-ca.$$" -X "$1" -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' ${3:+-d "$3"} "$KC/admin/realms/golden-path$2"
+}
+ADMIN="$(curl -s --cacert "/tmp/j6-kc-ca.$$" -d grant_type=password -d client_id=admin-cli   --data-urlencode "username=$(kc -n keycloak get secret keycloak-admin -o jsonpath='{.data.username}' | base64 -d)"   --data-urlencode "password=$(kc -n keycloak get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d)"   "$KC/realms/master/protocol/openid-connect/token" | jq -r .access_token)"
+IPW="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
+adm POST /users "$(jq -cn --arg p "$IPW" '{username: "j6-intruder", enabled: true, email: "j6@example.org", emailVerified: true,
+  firstName: "J6", lastName: "Intruder", credentials: [{type: "password", value: $p, temporary: false}]}')" >/dev/null
+UID_="$(adm GET '/users?username=j6-intruder&exact=true' | jq -r '.[0].id')"
+cleanup_intruder() {
+  adm DELETE "/users/$UID_" >/dev/null 2>&1 || true
+  for n in kubeadm:cluster-admins system:masters; do
+    for g in $(adm GET "/groups?search=$n&exact=true" 2>/dev/null | jq -r --arg n "$n" '.[] | select(.name == $n) | .id' 2>/dev/null); do
+      adm DELETE "/groups/$g" >/dev/null 2>&1 || true
+    done
+  done
+}
+trap 'cleanup_intruder; kill $_argo_pf $_kc_pf 2>/dev/null || true; rm -f /tmp/j6-*.$$' EXIT
+for grp in kubeadm:cluster-admins system:masters; do
+  adm POST /groups "$(jq -cn --arg n "$grp" '{name: $n}')" >/dev/null
+  gid="$(adm GET "/groups?search=$grp&exact=true" | jq -r --arg n "$grp" '.[] | select(.name == $n) | .id')"
+  adm PUT "/users/$UID_/groups/$gid" >/dev/null
+  TI="$(curl -s --cacert "/tmp/j6-kc-ca.$$" -d grant_type=password -d client_id=golden-path -d scope=openid     --data-urlencode username=j6-intruder --data-urlencode "password=$IPW" "$KC/realms/golden-path/protocol/openid-connect/token" | jq -r .id_token)"
+  claims "$TI" | jq -e --arg n "$grp" '.groups | index($n) != null' >/dev/null && ok "control: Keycloak issued a token claiming group $grp"     || bad "the intruder's token doesn't claim $grp, so the denial below would prove nothing"
+  for ctx in "$GP_CTX_WORKLOADS" "$GP_CTX_CONTROL"; do
+    out="$(as "$ctx" "$TI" auth whoami 2>&1 || true)"
+    case "$out" in *Unauthorized*|*unauthorized*) ok "$ctx rejects a token in group $grp (401)" ;; *) bad "$ctx accepted a token in group $grp: ${out:0:160}" ;; esac
+  done
+  adm DELETE "/users/$UID_/groups/$gid" >/dev/null; adm DELETE "/groups/$gid" >/dev/null
+done
 exit $fail
