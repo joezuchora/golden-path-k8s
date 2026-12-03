@@ -4,8 +4,9 @@
 #   kc_pki      before Argo CD: a local CA (1 year, renewed a week before expiry), Keycloak's serving certificate, its admin
 #               Secret and the test users' passwords (Secret keycloak/keycloak-test-users), in namespace keycloak (control)
 #   kc_argocd   the Argo CD values for SSO with Keycloak (issuer, client, the CA as rootCA): prints a values file path
-#   kc_wire     after convergence: each API server's structured authentication config, which trusts Keycloak as a JWT
-#               issuer (F72, F78), written to its node and switched on with one atomic manifest change
+#   kc_wire     right after kc_pki, before Argo CD and any webhook exist (the switch restarts the API servers): each API
+#               server's structured authentication config, which trusts Keycloak as a JWT issuer (F72, F78), written to its
+#               node and switched on with one atomic manifest change. It needs only the CA, not a running Keycloak.
 # The CA key isn't kept; nothing here is written to Git.
 
 KC_REALM=golden-path
@@ -55,7 +56,6 @@ kc_argocd() { # → path of an Argo CD values file that makes Argo CD trust Keyc
 
 kc_wire() {
   step "Keycloak (D-123): each API server trusts Keycloak as a JWT issuer"
-  k -n keycloak rollout status deploy/keycloak --timeout=600s
   local c cfg="$KC_DIR/authn.yaml"
   # Groups map unprefixed, so the tenancy RoleBindings and AppProject roles for team-a apply as they are (D-050). That makes
   # the group names an allowlist: a token is accepted only if every group is a team-* group, so no Keycloak group can map to
