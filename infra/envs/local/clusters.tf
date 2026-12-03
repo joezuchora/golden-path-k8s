@@ -18,7 +18,7 @@ resource "kubernetes_service_account_v1" "argocd_manager" {
 resource "kubernetes_cluster_role_v1" "argocd_manager" {
   count      = local.split ? 1 : 0
   provider   = kubernetes.workloads
-  depends_on = [terraform_data.keycloak_wire]
+  depends_on = [helm_release.cilium_workloads]
   metadata {
     name   = "argocd-manager"
     labels = local.platform_labels
@@ -88,7 +88,7 @@ resource "kubernetes_namespace_v1" "openbao" {
     name   = "openbao"
     labels = local.platform_labels
   }
-  depends_on = [terraform_data.keycloak_wire]
+  depends_on = [helm_release.cilium_control]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
