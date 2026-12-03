@@ -1,0 +1,47 @@
+{{- $d := .Values.docsBase }}
+# Tenant namespaces on the control plane (tenant-<team>-<env>) hold a team's XRs and nothing else (D-024). The team's
+# AppProject may sync there, so anything else Argo CD applies there is rejected. It matches every API group, so the
+# check is an allow list: a raw managed resource or a CloudNativePG cluster is denied like a Deployment (D-094). Since
+# D-099 a managed resource can only use its own tenant's credentials; this rule keeps teams to the XR API on top of that.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: tenant-namespace-xrs-only
+  labels: {platform.example.org/policy-set: v1}
+  annotations: {platform.example.org/docs: {{ $d }}/tenant-namespace-xrs-only.md}
+spec:
+  failurePolicy: Fail
+  validationActions: [Deny]
+  # Admission only: a background scan would need Kyverno to read every Secret in tenant namespaces, and the check only
+  # makes sense for what Argo CD applies anyway.
+  evaluation:
+    background: {enabled: false}
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {platform.example.org/tenant-scope: control-plane}
+    resourceRules:
+      - {apiGroups: ["*"], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: ["*"]}
+  matchConditions:
+    - name: applied-by-argocd
+      expression: "request.userInfo.username == 'system:serviceaccount:argocd:argocd-application-controller'"
+    # Only the team's XR applications (<team>-xrs-<env>, rendered by tenancy). Argo CD writes this annotation itself on
+    # every apply, so a manifest can't claim to belong to the platform's tenancy render.
+    - name: synced-by-a-team-xrs-app
+      expression: >-
+        has(object.metadata.annotations) && 'argocd.argoproj.io/tracking-id' in object.metadata.annotations &&
+        object.metadata.annotations['argocd.argoproj.io/tracking-id'].matches('^[a-z0-9-]+-xrs-[a-z0-9-]+:')
+  validations:
+    - expression: "object.apiVersion.startsWith('platform.example.org/')"
+      messageExpression: >-
+        'tenant-namespace-xrs-only: ' + object.kind + ' ' + object.metadata.name + ' was synced into ' +
+        object.metadata.namespace + ', which holds only XRs. Why: tenant namespaces on the control plane carry your
+        dependency requests (for example PostgreSQLInstance) next to platform credentials; apps run in <team>-<env>.
+        Fix: move this manifest out of xrs/<env>/ in your deploy repo, into apps/<app>/<env>.yaml values.
+        Docs: {{ $d }}/tenant-namespace-xrs-only.md'
+    # Connection details and identity metadata share the team's secret store: a database under its own name, an app
+    # identity under appidentity-<app> (D-104). A database with that prefix would collide with an app's identity.
+    - expression: "object.kind != 'PostgreSQLInstance' || !object.metadata.name.startsWith('appidentity-')"
+      messageExpression: >-
+        'tenant-namespace-xrs-only: PostgreSQLInstance ' + object.metadata.name + ' starts with appidentity-. Why: the
+        team secret store keeps app identities under appidentity-<app>, so this database would collide with one. Fix:
+        rename the database. Docs: {{ $d }}/tenant-namespace-xrs-only.md'

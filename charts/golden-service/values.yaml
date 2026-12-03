@@ -51,6 +51,7 @@ platform:
   domain: ""
   gateway: {namespace: platform-gateway, name: platform, sectionName: https}
   secretStore: platform        # namespaced SecretStore rendered by tenancy (Key Vault on AKS, local store on kind)
-  dependencyEgress: inCluster  # inCluster (kind: CloudNativePG in the tenant namespace) | none (AKS: Phase 4)
+  dependencyEgress: inCluster  # inCluster (kind: CloudNativePG in the tenant namespace) | cidr (split kind, D-121) | none (AKS: Phase 4)
+  dependencyCIDRs: []          # cidr only: the address range of database endpoints (cluster Secret golden-service-values)
   identityEgress: none         # world (AKS: TCP 443 for Microsoft Entra ID, D-105) | none (kind: no Entra to reach)
   contractVersion: "1.0"

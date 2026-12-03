@@ -6,6 +6,8 @@
 # tenant-<team>-<env>. It never reads cluster-scoped objects, so it works with a developer's own credentials.
 # Optional: ARGOCD_TOKEN (the team's Argo CD token) and ARGOCD_URL add the sync / admission result from Argo CD.
 # --as/--as-group impersonate a team identity (kind substitute for Entra, D-050), as the e2e suites do.
+# Optional: IDP_CONTROL_CONTEXT, the kubeconfig context of the control cluster that holds tenant-<team>-<env>, when it isn't
+# the cluster your app runs on (split topologies, D-112). Default: the current context, as on a collapsed kind cluster.
 #
 # Exit code: 0 when every step is healthy, 1 when a step failed (the report names it), 2 on usage errors.
 set -uo pipefail
@@ -26,6 +28,7 @@ NS="$TEAM-$ENV"; TNS="tenant-$TEAM-$ENV"
 # group, named <team>-<app>-<env>-<cluster> (D-079).
 ARGOSEL="platform.example.org/team=$TEAM,platform.example.org/app=$APP,platform.example.org/env=$ENV"
 k() { kubectl "${AS[@]}" "$@"; }
+kt() { kubectl ${IDP_CONTROL_CONTEXT:+--context "$IDP_CONTROL_CONTEXT"} "${AS[@]}" "$@"; }   # the tenant namespace's cluster
 failed=""
 report() { # step status detail next
   printf '%-12s %-7s %s\n' "$1" "$2" "$3"
@@ -56,13 +59,14 @@ else
   echo "Sync         SKIP    set ARGOCD_TOKEN to include the Argo CD sync and admission result"
 fi
 
-# get <out-var> <kubectl args…>: reads one object. Returns 0 (found), 1 (NotFound) or 2 (any other error, e.g. Forbidden
+# get <out-var> <kubectl args…>: reads one object (from the tenant namespace's cluster when the args name -n $TNS). Returns 0 (found), 1 (NotFound) or 2 (any other error, e.g. Forbidden
 # or the API being unreachable), so "absent" is never confused with "couldn't look".
 GET_ERR=""
 get() {
   local __v=$1; shift
   local out
-  if out="$(k get "$@" -o json 2>&1)"; then printf -v "$__v" '%s' "$out"; return 0; fi
+  local kf=k; [[ " $* " == *" $TNS "* ]] && kf=kt
+  if out="$($kf get "$@" -o json 2>&1)"; then printf -v "$__v" '%s' "$out"; return 0; fi
   GET_ERR="$(echo "$out" | head -1 | cut -c1-200)"
   case "$out" in *NotFound*|*"not found"*) return 1 ;; *) return 2 ;; esac
 }

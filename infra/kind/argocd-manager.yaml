@@ -1,0 +1,36 @@
+# Argo CD's identity on the split workload cluster gp-wl1 (D-112, ADR-0015): the local stand-in for argocd-k8s-auth with
+# Workload Identity on AKS (D-085). Applied to gp-wl1 by infra/kind/bootstrap.sh, which reads the token into the hub's
+# cluster Secret; the token is never written to Git or to disk.
+# Scope: explicit verbs on every resource (no wildcard verb, so no `impersonate`), plus `escalate` and `bind` on RBAC
+# objects, because platform charts install ClusterRoles with permissions Argo CD doesn't hold itself. With escalate and bind
+# this identity can still grant itself more, so it is trusted like the AKS hub's Cluster Admin role, not less.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: argocd-manager, namespace: kube-system}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-manager-token
+  namespace: kube-system
+  annotations: {kubernetes.io/service-account.name: argocd-manager}
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: argocd-manager}
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: [get, list, watch, create, update, patch, delete, deletecollection]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, roles, clusterrolebindings, rolebindings]
+    verbs: [escalate, bind]
+  - nonResourceURLs: ["*"]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: argocd-manager}
+subjects: [{kind: ServiceAccount, name: argocd-manager, namespace: kube-system}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: argocd-manager}

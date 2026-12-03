@@ -1,0 +1,10 @@
+# A second reconcile: the endpoint Service has its LoadBalancer IP, so the PushSecret is composed with it as the host.
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-db-endpoint
+  namespace: tenant-team-a-dev
+  annotations: {crossplane.io/composition-resource-name: endpoint}
+spec: {type: LoadBalancer}
+status:
+  loadBalancer: {ingress: [{ip: 172.18.255.201}]}

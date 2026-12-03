@@ -14,7 +14,10 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$ROOT/.bin:$PATH"
-MIN_MEM_GIB="${MIN_MEM_GIB:-8}"   # measured peak 5.97 GiB for the whole Phase 3 run, plus headroom (F49)
+# Collapsed: measured peak 5.97 GiB for the whole Phase 3 run, plus headroom (F49). Split (TOPOLOGY=split, D-112): working set
+# up to 8.4 GiB, and every suite passes on GitHub's 16 GB runner (F77), so 12 GiB.
+[ "${TOPOLOGY:-collapsed}" = split ] && MIN_MEM_GIB="${MIN_MEM_GIB:-12}"
+MIN_MEM_GIB="${MIN_MEM_GIB:-8}"
 fails=0; warns=0
 pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; fails=$((fails+1)); }
