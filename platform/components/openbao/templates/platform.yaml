@@ -63,7 +63,8 @@ spec:
 # Offboarding (D-119): when a team or env is removed, its tenant namespace goes, and this sweep removes the team's KV mount,
 # policies and roles. A PostDelete hook in the tenancy chart can't do it: Argo CD renders hooks from Git, and offboarding has
 # already removed the team file. The init container lists the tenant namespaces (read-only); the sweep never touches a
-# mount whose tenant namespace still exists.
+# mount whose tenant namespace still exists or that is younger than sweep.graceSeconds (onboarding race), and refuses to
+# run when the namespace list is empty while mounts exist.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: openbao-sweep}
@@ -110,9 +111,19 @@ spec:
                 - |
                   export BAO_TOKEN="$(bao write -field=token auth/kubernetes/login role=platform-config jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)"
                   tenants="$(cat /shared/tenants)"
-                  for m in $(bao secrets list -format=json | grep -o '"kv-[a-z0-9-]*/"' | tr -d '"/'); do
+                  mounts="$(bao secrets list -format=json | grep -o '"kv-[a-z0-9-]*/"' | tr -d '"/')"
+                  # A failed or mis-labelled namespace list must never look like "every team is gone".
+                  if [ -z "$tenants" ] && [ -n "$mounts" ]; then echo "refusing to sweep: no tenant namespaces listed while kv mounts exist"; exit 1; fi
+                  now="$(date +%s)"
+                  for m in $mounts; do
                     key="${m#kv-}"
                     echo "$tenants" | grep -qx "namespace/tenant-$key" && continue
+                    # The tenancy PreSync hook creates the mount moments before Argo CD creates the tenant namespace, and the
+                    # namespace list above can be older than the mount list; so a mount younger than the grace period is kept.
+                    created="$(bao read -field=description "sys/mounts/$m/tune" 2>/dev/null | sed -n 's/^created=//p')"
+                    if [ -n "$created" ] && [ $((now - created)) -lt {{ .Values.sweep.graceSeconds }} ]; then
+                      echo "keeping $m: created $((now - created)) s ago, inside the grace period"; continue
+                    fi
                     for a in $(bao auth list -format=json | grep -o '"kubernetes[a-z0-9-]*/"' | tr -d '"/'); do
                       bao delete "auth/$a/role/tenant-$key-writer" >/dev/null; bao delete "auth/$a/role/tenant-$key-reader" >/dev/null
                     done

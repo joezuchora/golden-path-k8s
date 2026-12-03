@@ -154,7 +154,8 @@ split_secrets() {
   step "split: OpenBao's static seal key (D-113), generated here and kept only in Secret openbao/openbao-unseal on gp-control"
   k create namespace openbao --dry-run=client -o yaml | k apply -f - >/dev/null
   if ! k -n openbao get secret openbao-unseal >/dev/null 2>&1; then
-    head -c 32 /dev/urandom >"$ROOT/.kube/openbao-unseal.$$"
+    # Written with umask 077 and removed at once; the key exists only in the Secret afterwards.
+    (umask 077; head -c 32 /dev/urandom >"$ROOT/.kube/openbao-unseal.$$")
     k -n openbao create secret generic openbao-unseal --from-file=key="$ROOT/.kube/openbao-unseal.$$" >/dev/null
     rm -f "$ROOT/.kube/openbao-unseal.$$"
   fi
