@@ -235,7 +235,8 @@ gitops() {
 
 case "${1:-up}" in
   preflight) preflight ;;
-  up) preflight; cluster; gateway_api; cilium; gitea; kc_pki; argocd; seed_git; gitops; converge; kc_wire
+  # kc_wire restarts the API servers, so it runs before Argo CD and the platform's webhooks exist (D-123).
+  up) preflight; cluster; gateway_api; cilium; gitea; kc_pki; kc_wire; argocd; seed_git; gitops; converge
       step "kind-up done ($TOPOLOGY: the platform has converged; Argo CD reconciles it from Gitea)"
       for c in "${CLUSTERS[@]}"; do kc "$c" get nodes -o wide; done ;;
   # Steps that infra/envs/local (Terraform, D-114, D-122) runs after it has created the clusters, Cilium, Gitea, Argo CD and

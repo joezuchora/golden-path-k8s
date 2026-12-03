@@ -161,7 +161,7 @@ resource "kubernetes_namespace_v1" "gitea" {
     name   = "gitea"
     labels = local.platform_labels
   }
-  depends_on = [helm_release.cilium_control]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -206,7 +206,7 @@ resource "kubernetes_namespace_v1" "argocd" {
     name   = "argocd"
     labels = local.platform_labels
   }
-  depends_on = [helm_release.cilium_control]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -220,7 +220,18 @@ resource "terraform_data" "keycloak_pki" {
     interpreter = ["bash", "-c"]
     environment = local.step_env
   }
-  depends_on = [terraform_data.gateway_crds]
+  depends_on = [terraform_data.lb_pools]
+}
+
+# Each API server's trust in Keycloak (D-123). It restarts the API servers, so it runs before anything else is created in
+# the clusters; every in-cluster resource after Cilium and the LB pools depends on it.
+resource "terraform_data" "keycloak_wire" {
+  triggers_replace = [terraform_data.keycloak_pki.id]
+  provisioner "local-exec" {
+    command     = "${local.bootstrap} tf-keycloak-wire"
+    interpreter = ["bash", "-c"]
+    environment = local.step_env
+  }
 }
 
 data "kubernetes_config_map_v1" "keycloak_ca" {

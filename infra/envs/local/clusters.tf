@@ -9,15 +9,16 @@ resource "kubernetes_service_account_v1" "argocd_manager" {
     namespace = "kube-system"
     labels    = local.platform_labels
   }
-  depends_on = [helm_release.cilium_workloads]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
 }
 
 resource "kubernetes_cluster_role_v1" "argocd_manager" {
-  count    = local.split ? 1 : 0
-  provider = kubernetes.workloads
+  count      = local.split ? 1 : 0
+  provider   = kubernetes.workloads
+  depends_on = [terraform_data.keycloak_wire]
   metadata {
     name   = "argocd-manager"
     labels = local.platform_labels
@@ -87,7 +88,7 @@ resource "kubernetes_namespace_v1" "openbao" {
     name   = "openbao"
     labels = local.platform_labels
   }
-  depends_on = [helm_release.cilium_control]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -188,16 +189,6 @@ resource "terraform_data" "converge" {
   triggers_replace = [terraform_data.gitops.id]
   provisioner "local-exec" {
     command     = "${local.bootstrap} converge"
-    interpreter = ["bash", "-c"]
-    environment = local.step_env
-  }
-}
-
-# Test users' passwords and each API server's trust in Keycloak (D-123), once Keycloak runs.
-resource "terraform_data" "keycloak_wire" {
-  triggers_replace = [terraform_data.converge.id]
-  provisioner "local-exec" {
-    command     = "${local.bootstrap} tf-keycloak-wire"
     interpreter = ["bash", "-c"]
     environment = local.step_env
   }
