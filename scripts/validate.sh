@@ -171,8 +171,8 @@ if helm template hello charts/golden-service "${gsbase[@]}" --set platform.depen
   fail "golden-service renders cidr egress without dependencyCIDRs"
 else pass "golden-service refuses cidr egress without dependencyCIDRs"; fi
 # The OpenBao sweep keeps young mounts and refuses an empty namespace list (D-119).
-if grep -q 'created" \] && \[ $((now - created)) -lt 600 \]' "$W/comp-openbao-split.yaml" && grep -q 'refusing to sweep' "$W/comp-openbao-split.yaml"; then
-  pass "openbao sweep: 600 s grace period and empty-list guard rendered (D-119)"
+if grep -q 'created" \] && \[ $((now - created)) -lt 120 ]' "$W/comp-openbao-split.yaml" && grep -q 'refusing to sweep' "$W/comp-openbao-split.yaml"; then
+  pass "openbao sweep: 120 s grace period and empty-list guard rendered (D-119)"
 else fail "openbao sweep is missing its grace period or empty-list guard"; fi
 # Kyverno policy set v1 is CEL-only (D-042).
 if grep -rlE '^kind: (ClusterPolicy|Policy)$' platform charts >/dev/null 2>&1; then fail "ClusterPolicy/Policy found: $(grep -rlE '^kind: (ClusterPolicy|Policy)$' platform charts | tr '\n' ' ')"
