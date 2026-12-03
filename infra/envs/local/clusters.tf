@@ -10,6 +10,9 @@ resource "kubernetes_service_account_v1" "argocd_manager" {
     labels    = local.platform_labels
   }
   depends_on = [helm_release.cilium_workloads]
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "kubernetes_cluster_role_v1" "argocd_manager" {
@@ -33,6 +36,9 @@ resource "kubernetes_cluster_role_v1" "argocd_manager" {
     non_resource_urls = ["*"]
     verbs             = ["get"]
   }
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "kubernetes_cluster_role_binding_v1" "argocd_manager" {
@@ -52,6 +58,9 @@ resource "kubernetes_cluster_role_binding_v1" "argocd_manager" {
     name      = kubernetes_service_account_v1.argocd_manager[0].metadata[0].name
     namespace = "kube-system"
   }
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "kubernetes_secret_v1" "argocd_manager_token" {
@@ -65,6 +74,9 @@ resource "kubernetes_secret_v1" "argocd_manager_token" {
   }
   type                           = "kubernetes.io/service-account-token"
   wait_for_service_account_token = true
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 # --- Split: OpenBao's static seal key (D-113). Generated here, so it lives in the (local, gitignored) state too.
@@ -76,6 +88,9 @@ resource "kubernetes_namespace_v1" "openbao" {
     labels = local.platform_labels
   }
   depends_on = [helm_release.cilium_control]
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "random_bytes" "openbao_unseal" {
@@ -92,6 +107,9 @@ resource "kubernetes_secret_v1" "openbao_unseal" {
     labels    = local.platform_labels
   }
   binary_data = { key = random_bytes.openbao_unseal[0].base64 }
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 # --- Cluster Secrets with capability labels (D-023) and the per-environment values that aren't in Git (D-081).
@@ -146,11 +164,14 @@ resource "kubernetes_secret_v1" "cluster" {
     annotations = merge(local.annotations, each.value.annotations)
   }
   data = each.value.data
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 # --- Git content (the platform snapshot, team repos, notification bot) and the root app, then wait for convergence.
 resource "terraform_data" "gitops" {
-  triggers_replace = [helm_release.gitea.id, helm_release.argocd.id]
+  triggers_replace = [terraform_data.clusters.id, helm_release.gitea.metadata.revision, helm_release.argocd.metadata.revision]
   provisioner "local-exec" {
     command     = "${local.bootstrap} tf-gitops"
     interpreter = ["bash", "-c"]

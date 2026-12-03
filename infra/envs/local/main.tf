@@ -17,14 +17,13 @@ locals {
   control   = local.split ? "gp-control" : "golden-path"
   workloads = local.split ? "gp-wl1" : "golden-path"
 
-  # ADR-0007 on every Kubernetes object Terraform creates: platform-owned objects carry team "platform".
+  # ADR-0007 ownership labels on every Kubernetes object Terraform creates. Deliberately no platform.example.org/team: that
+  # label marks a tenant namespace, which admission policies and the shared gateway treat as a team's (D-122).
   platform_labels = {
-    "platform.example.org/team"                = "platform"
     "platform.example.org/owner"               = "platform-oncall"
     "platform.example.org/cost-center"         = var.platform_cost_center
     "platform.example.org/data-classification" = "internal"
     "platform.example.org/env"                 = "local"
-    "platform.example.org/app"                 = "platform"
     "platform.example.org/managed-by"          = "terraform"
   }
 
@@ -37,7 +36,7 @@ locals {
     "platform.example.org/platform-revision" = "main"
     "platform.example.org/git-base"          = local.gitea
   }
-  bootstrap = "bash ${local.root}/infra/kind/bootstrap.sh"
+  bootstrap = "bash '${local.root}/infra/kind/bootstrap.sh'"
   step_env  = { TOPOLOGY = var.topology, KUBECONFIG = var.kubeconfig_path }
 }
 
@@ -74,6 +73,12 @@ resource "kind_cluster" "this" {
       }
     }
   }
+}
+
+# Every in-cluster resource is replaced with its cluster (replace_triggered_by), so a new node image or kind config
+# rebuilds the platform in order instead of leaving an empty cluster behind.
+resource "terraform_data" "clusters" {
+  input = join(",", [for k, c in kind_cluster.this : "${k}=${c.id}"])
 }
 
 # The kind network's /16 prefix and gp-wl1's address on it (kind doesn't expose the internal endpoint).
@@ -117,6 +122,9 @@ resource "helm_release" "cilium_control" {
   set        = concat([{ name = "k8sServiceHost", value = "${local.control}-control-plane" }], local.cilium_split)
   timeout    = 600
   depends_on = [terraform_data.gateway_crds]
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "helm_release" "cilium_workloads" {
@@ -131,10 +139,13 @@ resource "helm_release" "cilium_workloads" {
   set        = concat([{ name = "k8sServiceHost", value = "${local.workloads}-control-plane" }], local.cilium_split)
   timeout    = 600
   depends_on = [terraform_data.gateway_crds]
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "terraform_data" "lb_pools" {
-  triggers_replace = [helm_release.cilium_control.id, length(helm_release.cilium_workloads)]
+  triggers_replace = [terraform_data.clusters.id, helm_release.cilium_control.metadata.revision]
   provisioner "local-exec" {
     command     = "${local.bootstrap} tf-lb-pools"
     interpreter = ["bash", "-c"]
@@ -151,6 +162,9 @@ resource "kubernetes_namespace_v1" "gitea" {
     labels = local.platform_labels
   }
   depends_on = [helm_release.cilium_control]
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "random_password" "gitea_admin" {
@@ -166,6 +180,9 @@ resource "kubernetes_secret_v1" "gitea_admin" {
     labels    = local.platform_labels
   }
   data = { username = "gitea_admin", password = "${random_password.gitea_admin.result}Aa1!" }
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "helm_release" "gitea" {
@@ -178,6 +195,9 @@ resource "helm_release" "gitea" {
   values     = [file("${local.root}/platform/bootstrap/gitea-values-kind.yaml")]
   timeout    = 600
   depends_on = [kubernetes_secret_v1.gitea_admin]
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "kubernetes_namespace_v1" "argocd" {
@@ -187,6 +207,9 @@ resource "kubernetes_namespace_v1" "argocd" {
     labels = local.platform_labels
   }
   depends_on = [helm_release.cilium_control]
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }
 
 resource "helm_release" "argocd" {
@@ -201,4 +224,7 @@ resource "helm_release" "argocd" {
     file("${local.root}/platform/bootstrap/argocd-values-kind.yaml"),
   ]
   timeout = 600
+  lifecycle {
+    replace_triggered_by = [terraform_data.clusters]
+  }
 }

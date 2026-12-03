@@ -47,6 +47,10 @@ case "${1:-}" in
       tf apply -input=false -auto-approve
       plan_clean ;;
   plan) init; plan_clean ;;
-  down) init; tf destroy -input=false -auto-approve; leftovers ;;
+  down) init
+    # Deleting a cluster deletes everything in it. Destroying in-cluster objects one by one would wait on Argo CD finalizers
+    # after Argo CD itself is gone, so they leave the state first and the destroy deletes only the clusters.
+    for r in $(tf state list 2>/dev/null | grep -E '^(helm_release|kubernetes_)' || true); do tf state rm "$r" >/dev/null; done
+    tf destroy -input=false -auto-approve; leftovers ;;
   *) echo "usage: TOPOLOGY=collapsed|split $0 up|plan|down"; exit 2 ;;
 esac
