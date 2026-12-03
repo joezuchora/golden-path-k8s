@@ -318,11 +318,29 @@ if compgen -G "infra/envs/*/*.tf" >/dev/null; then
     nh="$(grep -c '"h1:' "$e/.terraform.lock.hcl" || true)"
     [ "${nh:-0}" -ge 10 ] && pass "$e/.terraform.lock.hcl has $nh h1 hashes (5 platforms × providers)" || fail "$e/.terraform.lock.hcl has ${nh:-0} h1 hashes; run: terraform -chdir=$e providers lock -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_amd64 -platform=darwin_arm64 -platform=windows_amd64"
     # ADR-0007: every azurerm resource whose type supports tags sets tags (the provider schema decides what's taggable).
+    # Only roots that use azurerm; infra/envs/local (kind) is checked for Kubernetes labels below (D-114).
+    grep -q 'hashicorp/azurerm' "$e/versions.tf" || continue
     terraform -chdir="$e" providers schema -json 2>/dev/null \
       | jq -r '.provider_schemas | to_entries[] | select(.key | endswith("/azurerm")) | .value.resource_schemas | to_entries[]
-               | select(.value.block.attributes.tags != null) | .key' | tr -d '\r' | sort -u >"$W/taggable"
+               | select(.value.block.attributes.tags != null) | .key' | tr -d '\r' | sort -u >>"$W/taggable"
     [ -s "$W/taggable" ] || { fail "couldn't read the azurerm schema for the tag check ($e)"; continue; }
   done
+  # ADR-0007 for infra/envs/local (D-114): every Kubernetes object Terraform creates carries the platform labels.
+  unlabelled="$(awk '
+      FNR == 1 { t = "" }
+      t == "" && match($0, /^resource "kubernetes_[a-z0-9_]+" "[^"]+"/) { split($0, a, "\""); t = a[2] "." a[4]; has = 0; depth = 0; start = FNR }
+      t != "" {
+        line = $0; sub(/#.*/, "", line)
+        if (line ~ /platform_labels/) has = 1
+        o = gsub(/\{/, "{", line); c = gsub(/\}/, "}", line); depth += o - c
+        if (depth == 0 && (o + c) > 0) { if (!has) print t " (" FILENAME ":" start ")"; t = "" }
+      }' infra/envs/local/*.tf)"
+  # The team label marks a tenant namespace for admission and the gateway; platform objects must not carry it (D-122).
+  if awk '/platform_labels = \{/,/^  \}/' infra/envs/local/main.tf | grep -q 'platform.example.org/team'; then
+    fail "infra/envs/local platform_labels carry platform.example.org/team, which makes platform namespaces tenant namespaces (D-122)"
+  else pass "infra/envs/local platform labels carry no team label (D-122)"; fi
+  [ -z "$unlabelled" ] && pass "every Kubernetes object infra/envs/local creates carries the platform labels (ADR-0007)" \
+    || fail "Kubernetes objects without the platform labels (ADR-0007): $unlabelled"
   untagged="$(find infra -name '*.tf' -not -path '*/.terraform/*' -print0 | xargs -0 awk '
       FNR == 1 { depth = 0; t = "" }
       t == "" && match($0, /^resource "[a-z0-9_]+" "[^"]+"/) { split($0, a, "\""); t = a[2]; n = a[4]; depth = 0; has = 0; start = FNR }
