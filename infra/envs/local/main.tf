@@ -266,6 +266,8 @@ resource "helm_release" "argocd" {
       requestedIDTokenClaims = { groups = { essential = true } }, rootCA = data.kubernetes_config_map_v1.keycloak_ca.data["ca.crt"] })
     } } }),
   ]
+  # Split: the hub's application controller caches both clusters' resources (OOM-killed at 1 GiB, D-119).
+  set     = local.split ? [{ name = "controller.resources.limits.memory", value = "2Gi" }] : []
   timeout = 600
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
