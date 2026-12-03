@@ -106,7 +106,8 @@ locals {
         "platform.example.org/platform-values" = jsonencode({
           openbao = { enabled = true, loadBalancerIP = local.bao_lb,
           spokes = [{ name = "gp-wl1", host = local.wl1_host, caCert = kind_cluster.this["gp-wl1"].cluster_ca_certificate }] }
-          local = { issuers = [{ cluster = "gp-wl1", issuer = local.clusters["gp-wl1"].issuer }], databaseExposure = "loadBalancer" }
+          local    = { issuers = [{ cluster = "gp-wl1", issuer = local.clusters["gp-wl1"].issuer }], databaseExposure = "loadBalancer" }
+          keycloak = { enabled = true, loadBalancerIP = local.keycloak_ip }
         })
         "platform.example.org/tenancy-values" = yamlencode({ secrets = { backend = "openbao", openbao = {
         server = "http://openbao.openbao.svc:8200", authMount = "kubernetes", readerMounts = ["kubernetes-gp-wl1"] } } })
@@ -130,8 +131,11 @@ locals {
     "cluster-in-cluster" = {
       labels = { "platform.example.org/hosts-control-plane" = "true", "platform.example.org/hosts-workloads" = "true",
       "platform.example.org/workload-group" = "shared" }
-      annotations = { "platform.example.org/golden-service-values" = jsonencode({ platform = { dependencyEgress = "inCluster", dependencyCIDRs = [] } }) }
-      data        = { name = "in-cluster", server = "https://kubernetes.default.svc", config = jsonencode({ tlsClientConfig = { insecure = false } }) }
+      annotations = {
+        "platform.example.org/golden-service-values" = jsonencode({ platform = { dependencyEgress = "inCluster", dependencyCIDRs = [] } })
+        "platform.example.org/platform-values"       = jsonencode({ keycloak = { enabled = true, loadBalancerIP = local.keycloak_ip } })
+      }
+      data = { name = "in-cluster", server = "https://kubernetes.default.svc", config = jsonencode({ tlsClientConfig = { insecure = false } }) }
     }
   }
 }
@@ -163,6 +167,16 @@ resource "terraform_data" "converge" {
   triggers_replace = [terraform_data.gitops.id]
   provisioner "local-exec" {
     command     = "${local.bootstrap} converge"
+    interpreter = ["bash", "-c"]
+    environment = local.step_env
+  }
+}
+
+# Test users' passwords and each API server's trust in Keycloak (D-123), once Keycloak runs.
+resource "terraform_data" "keycloak_wire" {
+  triggers_replace = [terraform_data.converge.id]
+  provisioner "local-exec" {
+    command     = "${local.bootstrap} tf-keycloak-wire"
     interpreter = ["bash", "-c"]
     environment = local.step_env
   }

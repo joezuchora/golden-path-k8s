@@ -1,0 +1,8 @@
+apiVersion: v2
+name: keycloak
+description: >-
+  The local identity provider (D-115, D-123, ADR-0015): the golden-path realm, declared in Git (files/realm.json) and imported
+  at start-up. The local stand-in for Microsoft Entra ID. Renders nothing unless the cluster Secret's platform-values set
+  keycloak.enabled (kind; the TLS and admin Secrets come from infra/kind/bootstrap.sh).
+type: application
+version: 0.1.0
