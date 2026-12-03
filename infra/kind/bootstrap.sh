@@ -101,6 +101,13 @@ lb_pool() {
   prefix="$(kind_prefix)"
   case "$TOPOLOGY/$c" in split/gp-control) hi=223 ;; split/gp-wl1) lo=224 ;; esac   # control fits one /27 (D-121)
   echo "kind network $prefix.0.0/16 → $c LoadBalancer pool $prefix.255.$lo-$prefix.255.$hi"
+  # The Cilium operator registers its CRDs shortly after the agents roll out; wait for them (the Terraform path gets here
+  # right after helm returns, D-122).
+  local crd
+  for crd in ciliumloadbalancerippools.cilium.io ciliuml2announcementpolicies.cilium.io; do
+    for _ in $(seq 1 60); do kc "$c" get crd "$crd" >/dev/null 2>&1 && break; sleep 5; done
+    kc "$c" wait --for condition=Established "crd/$crd" --timeout=120s >/dev/null
+  done
   sed -e "s/172\.18\./$prefix./g" -e "s/255\.200$/255.$lo/" -e "s/255\.250$/255.$hi/" "$ROOT/platform/components/cilium/lb-pool-kind.yaml" | kc "$c" apply -f -
   [ "$TOPOLOGY" = split ] && kc "$c" apply -f "$ROOT/platform/components/cilium/l2-policy-kind.yaml"
   return 0
