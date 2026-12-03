@@ -9,15 +9,16 @@ resource "kubernetes_service_account_v1" "argocd_manager" {
     namespace = "kube-system"
     labels    = local.platform_labels
   }
-  depends_on = [helm_release.cilium_workloads]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
 }
 
 resource "kubernetes_cluster_role_v1" "argocd_manager" {
-  count    = local.split ? 1 : 0
-  provider = kubernetes.workloads
+  count      = local.split ? 1 : 0
+  provider   = kubernetes.workloads
+  depends_on = [helm_release.cilium_workloads]
   metadata {
     name   = "argocd-manager"
     labels = local.platform_labels
@@ -124,7 +125,8 @@ locals {
         "platform.example.org/platform-values" = jsonencode({
           openbao = { enabled = true, loadBalancerIP = local.bao_lb,
           spokes = [{ name = "gp-wl1", host = local.wl1_host, caCert = kind_cluster.this["gp-wl1"].cluster_ca_certificate }] }
-          local = { issuers = [{ cluster = "gp-wl1", issuer = local.clusters["gp-wl1"].issuer }], databaseExposure = "loadBalancer" }
+          local    = { issuers = [{ cluster = "gp-wl1", issuer = local.clusters["gp-wl1"].issuer }], databaseExposure = "loadBalancer" }
+          keycloak = { enabled = true, loadBalancerIP = local.keycloak_ip }
         })
         "platform.example.org/tenancy-values" = yamlencode({ secrets = { backend = "openbao", openbao = {
         server = "http://openbao.openbao.svc:8200", authMount = "kubernetes", readerMounts = ["kubernetes-gp-wl1"] } } })
@@ -148,8 +150,11 @@ locals {
     "cluster-in-cluster" = {
       labels = { "platform.example.org/hosts-control-plane" = "true", "platform.example.org/hosts-workloads" = "true",
       "platform.example.org/workload-group" = "shared" }
-      annotations = { "platform.example.org/golden-service-values" = jsonencode({ platform = { dependencyEgress = "inCluster", dependencyCIDRs = [] } }) }
-      data        = { name = "in-cluster", server = "https://kubernetes.default.svc", config = jsonencode({ tlsClientConfig = { insecure = false } }) }
+      annotations = {
+        "platform.example.org/golden-service-values" = jsonencode({ platform = { dependencyEgress = "inCluster", dependencyCIDRs = [] } })
+        "platform.example.org/platform-values"       = jsonencode({ keycloak = { enabled = true, loadBalancerIP = local.keycloak_ip } })
+      }
+      data = { name = "in-cluster", server = "https://kubernetes.default.svc", config = jsonencode({ tlsClientConfig = { insecure = false } }) }
     }
   }
 }

@@ -1,0 +1,8 @@
+# Keycloak on the control cluster (D-115, D-123). Per-environment values come from the cluster Secret's platform-values,
+# written by infra/kind/bootstrap.sh: keycloak: {enabled: true, loadBalancerIP: <ip>}. The issuer is https://<ip>:8443.
+keycloak:
+  enabled: false
+  loadBalancerIP: ""
+  # Upstream image, digest-pinned: Chainguard's free tier has no Keycloak image (F73, D-115).
+  image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+  resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 1Gi}}
