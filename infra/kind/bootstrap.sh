@@ -161,10 +161,10 @@ gitea() {
 
 argocd() {
   step "Argo CD chart $ARGOCD_CHART_VERSION on $CONTROL"
-  # SSO with Keycloak (D-123): the issuer, client and local CA come from kc_pki, which runs first.
-  helm --kube-context "$CTX" upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION" \
-    --namespace argocd --create-namespace -f "$ROOT/platform/bootstrap/argocd-values.yaml" -f "$ROOT/platform/bootstrap/argocd-values-kind.yaml" \
-    -f "$(kc_argocd)" --wait --timeout 10m
+  # SSO with Keycloak (D-123): the issuer, client and local CA come from kc_pki, which runs first. Split: the hub's application
+  # controller caches both clusters' resources and was OOM-killed at 1 GiB (D-119).
+  local extra=(); [ "$TOPOLOGY" = split ] && extra=(--set controller.resources.limits.memory=2Gi)
+  helm --kube-context "$CTX" upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION"     --namespace argocd --create-namespace -f "$ROOT/platform/bootstrap/argocd-values.yaml" -f "$ROOT/platform/bootstrap/argocd-values-kind.yaml"     -f "$(kc_argocd)" "${extra[@]}" --wait --timeout 10m
 }
 
 seed_git() {
