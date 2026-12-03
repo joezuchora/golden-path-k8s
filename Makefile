@@ -40,7 +40,7 @@ E2E_DIRS := $(filter-out lib,$(sort $(notdir $(patsubst %/,%,$(wildcard tests/e2
 
 PROFILE ?= local
 
-.PHONY: hooks help doctor tools preflight kind-up kind-sync kind-down validate quick-check test-quick-check test-policies e2e e2e-all verify-docs backstage-check \
+.PHONY: hooks help doctor tools preflight kind-up kind-sync kind-down local-up local-plan local-down validate quick-check test-quick-check test-policies e2e e2e-all verify-docs backstage-check \
 	aks-preflight aks-plan aks-up aks-bootstrap aks-down aks-verify-teardown
 
 help: ## List targets
@@ -61,6 +61,15 @@ preflight: ## Check Docker, memory (>=8 GiB) and cgroup v2 before kind-up
 
 kind-up: tools ## Create the kind platform (preflight → cluster → Cilium → GitOps): make kind-up [TOPOLOGY=collapsed|split]
 	bash infra/kind/bootstrap.sh up
+
+local-up: tools ## Terraform-built kind platform (D-114): apply, then prove plan shows no changes [TOPOLOGY=collapsed|split]
+	bash infra/envs/local/local.sh up
+
+local-plan: tools ## terraform plan for infra/envs/local (exit 0 = no changes)
+	bash infra/envs/local/local.sh plan
+
+local-down: ## terraform destroy for infra/envs/local, then check nothing of the topology is left
+	bash infra/envs/local/local.sh down
 
 kind-sync: ## Re-apply Argo CD's values and push the tracked working tree to the in-cluster Gitea
 	$(KUBECONFIG_REFRESH)

@@ -203,7 +203,13 @@ case "${1:-up}" in
   up) preflight; cluster; gateway_api; cilium; gitea; argocd; seed_git; gitops; converge
       step "kind-up done ($TOPOLOGY: the platform has converged; Argo CD reconciles it from Gitea)"
       for c in "${CLUSTERS[@]}"; do kc "$c" get nodes -o wide; done ;;
+  # Steps that infra/envs/local (Terraform, D-114, D-122) runs after it has created the clusters, Cilium, Gitea, Argo CD and
+  # the cluster Secrets: what needs CRDs that exist only at runtime, Git content, or a wait.
+  tf-gateway-crds) cluster; gateway_api ;;   # cluster: the clusters exist (Terraform made them); this exports their kubeconfig
+  tf-lb-pools) for c in "${CLUSTERS[@]}"; do lb_pool "$c"; done ;;
+  tf-gitops) seed_git; k apply -f "$ROOT/platform/bootstrap/project-platform.yaml" -f "$ROOT/platform/bootstrap/root-kind.yaml" ;;
+  converge) converge ;;
   sync-git) argocd; seed_git; gitops ;;   # after a local change: re-apply Argo CD's bootstrap-owned values and the cluster Secrets, push the tracked tree to Gitea
   down) for c in "${CLUSTERS[@]}"; do kind delete cluster --name "$c"; done ;;
-  *) echo "usage: TOPOLOGY=collapsed|split $0 up|down|preflight|sync-git"; exit 2 ;;
+  *) echo "usage: TOPOLOGY=collapsed|split $0 up|down|preflight|sync-git|tf-gateway-crds|tf-lb-pools|tf-gitops|converge"; exit 2 ;;
 esac

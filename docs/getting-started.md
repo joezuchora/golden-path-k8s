@@ -107,6 +107,11 @@ kubeconfig, `.kube/gp-split.yaml`. Pass the same `TOPOLOGY=split` to `make e2e`,
 requirement is provisional (12 GiB) until the split peak is measured (D-116). It uses different cluster names, so it can run
 next to a collapsed `golden-path` cluster if the engine has the memory for both.
 
+**Terraform instead of the bootstrap script (D-114, D-122).** `make local-up` builds the same platform from
+`infra/envs/local` (pass `TOPOLOGY=split` for two clusters), then checks that `make local-plan` shows no changes; `make local-down`
+destroys it and checks that no kind container of the topology is left. Terraform's state stays in that directory and holds
+the platform's local secrets, so it's gitignored. `make kind-up` is still the per-PR path.
+
 **After a Docker Desktop restart.** The kind containers restart on their own, but Docker Desktop's port forward to the
 API server can fail with `Unable to connect to the server: EOF` while the API server is healthy inside the node.
 `docker restart golden-path-control-plane` restores it (measured 2026-11-21).
