@@ -110,7 +110,9 @@ next to a collapsed `golden-path` cluster if the engine has the memory for both.
 **Terraform instead of the bootstrap script (D-114, D-122).** `make local-up` builds the same platform from
 `infra/envs/local` (pass `TOPOLOGY=split` for two clusters), then checks that `make local-plan` shows no changes; `make local-down`
 destroys it and checks that no kind container of the topology is left. Terraform's state stays in that directory and holds
-the platform's local secrets, so it's gitignored. `make kind-up` is still the per-PR path.
+the platform's local secrets, so it's gitignored. `make kind-up` is still the per-PR path. On a Terraform-built platform,
+`make kind-down` refuses (use `make local-down`), and `make kind-sync` re-applies the cluster Secrets with kubectl, which
+makes the next `make local-plan` show changes until `make local-up` runs again.
 
 **After a Docker Desktop restart.** The kind containers restart on their own, but Docker Desktop's port forward to the
 API server can fail with `Unable to connect to the server: EOF` while the API server is healthy inside the node.
