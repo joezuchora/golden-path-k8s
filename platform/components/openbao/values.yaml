@@ -3,7 +3,7 @@
 #   openbao: {enabled: true, loadBalancerIP: <ip from gp-control's pool>, spokes: [{name, host, caCert}]}
 # The offboarding sweep's namespace lister (D-119): Chainguard kubectl, the -dev variant for its shell (D-019).
 sweep:
-  graceSeconds: 600   # a mount younger than this is never swept (the tenancy hook creates it before its namespace exists)
+  graceSeconds: 120   # a mount younger than this is never swept: the tenancy hook creates it seconds before its namespace
   kubectlImage: cgr.dev/chainguard/kubectl:latest-dev@sha256:6b174751ebc9c3d857c9ddcd6a1dc8edead6ae0db5589e7daf22fdd1c315946a
 openbao:
   enabled: false
