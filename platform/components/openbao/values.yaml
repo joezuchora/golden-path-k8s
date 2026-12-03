@@ -1,6 +1,9 @@
 # OpenBao on the control cluster (D-113). Per-environment values that aren't in Git come from the cluster Secret's
 # platform-values annotation, written by infra/kind/bootstrap.sh (split only):
 #   openbao: {enabled: true, loadBalancerIP: <ip from gp-control's pool>, spokes: [{name, host, caCert}]}
+# The offboarding sweep's namespace lister (D-119): Chainguard kubectl, the -dev variant for its shell (D-019).
+sweep:
+  kubectlImage: cgr.dev/chainguard/kubectl:latest-dev@sha256:6b174751ebc9c3d857c9ddcd6a1dc8edead6ae0db5589e7daf22fdd1c315946a
 openbao:
   enabled: false
   loadBalancerIP: ""
