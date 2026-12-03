@@ -103,8 +103,8 @@ redirect the suites. To use kubectl against the kind platform yourself: `export 
 
 **Split topology (D-112, [ADR-0015](adr/0015-local-deployment-target.md)).** `make kind-up TOPOLOGY=split` builds two clusters
 instead of one: `gp-control` (Argo CD, Gitea, Crossplane, OpenBao) and `gp-wl1` (apps, gateway, admission), with their own
-kubeconfig, `.kube/gp-split.yaml`. Pass the same `TOPOLOGY=split` to `make e2e`, `make e2e-all` and `make kind-down`. Its memory
-requirement is provisional (12 GiB) until the split peak is measured (D-116). It uses different cluster names, so it can run
+kubeconfig, `.kube/gp-split.yaml`. Pass the same `TOPOLOGY=split` to `make e2e`, `make e2e-all` and `make kind-down`. It needs 12 GiB for the engine:
+its working set peaked at 8.4 GiB, and every suite passes on GitHub's 16 GB runner (F77, D-116). It uses different cluster names, so it can run
 next to a collapsed `golden-path` cluster if the engine has the memory for both.
 
 **After a Docker Desktop restart.** The kind containers restart on their own, but Docker Desktop's port forward to the
