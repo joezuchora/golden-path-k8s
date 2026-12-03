@@ -1,0 +1,12 @@
+# Journey J6: sign in with your team identity (docs/journeys/j6-sign-in.md, D-123). Cross-tenant deny for OIDC users, at the
+# Kubernetes API (both clusters in split) and in Argo CD (D-025).
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: j6-sign-in
+spec:
+  timeouts: {exec: 10m}
+  steps:
+    - name: developers sign in to Keycloak; their team group is all the API servers and Argo CD grant them
+      try:
+        - script: {timeout: 10m, content: bash ./sign-in.sh}

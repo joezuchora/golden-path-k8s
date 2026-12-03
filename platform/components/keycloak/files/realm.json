@@ -1,0 +1,42 @@
+{
+  "realm": "golden-path",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 600,
+  "groups": [
+    {"name": "team-a"},
+    {"name": "team-b"},
+    {"name": "platform-admins"}
+  ],
+  "users": [
+    {"username": "dev-a", "enabled": true, "email": "dev-a@example.org", "emailVerified": true, "firstName": "Dev", "lastName": "A", "groups": ["/team-a"]},
+    {"username": "dev-b", "enabled": true, "email": "dev-b@example.org", "emailVerified": true, "firstName": "Dev", "lastName": "B", "groups": ["/team-b"]}
+  ],
+  "clients": [
+    {
+      "clientId": "golden-path",
+      "name": "Kubernetes API servers and Argo CD",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": ["https://localhost:8080/auth/callback", "http://localhost:8085/auth/callback", "http://127.0.0.1:18080/auth/callback"],
+      "attributes": {"pkce.code.challenge.method": "S256"},
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {"claim.name": "groups", "full.path": "false", "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "true"}
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.client.audience": "golden-path", "id.token.claim": "true", "access.token.claim": "true"}
+        }
+      ]
+    }
+  ]
+}

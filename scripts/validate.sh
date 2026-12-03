@@ -82,6 +82,7 @@ render_all() { # name → rendered file, for every chart the platform ships, per
     --set openbao.enabled=true --set openbao.loadBalancerIP=172.18.255.210 --set 'openbao.spokes[0].name=gp-wl1' \
     --set 'openbao.spokes[0].host=https://172.18.0.3:6443' --set 'openbao.spokes[0].caCert=test' \
     >"$W/comp-openbao-split.yaml" 2>"$W/err" || fail "render openbao (enabled): $(head -3 "$W/err")"
+  helm template keycloak platform/components/keycloak -n keycloak -f platform/components/keycloak/values.yaml     --set keycloak.enabled=true --set keycloak.loadBalancerIP=172.18.255.211     >"$W/comp-keycloak-enabled.yaml" 2>"$W/err" || fail "render keycloak (enabled): $(head -3 "$W/err")"
 }
 
 hdr "chart dependencies"

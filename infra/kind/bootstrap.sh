@@ -138,7 +138,10 @@ gitea() {
 
 argocd() {
   step "Argo CD chart $ARGOCD_CHART_VERSION on $CONTROL"
-  helm --kube-context "$CTX" upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION"     --namespace argocd --create-namespace     -f "$ROOT/platform/bootstrap/argocd-values.yaml" -f "$ROOT/platform/bootstrap/argocd-values-kind.yaml" --wait --timeout 10m
+  # SSO with Keycloak (D-123): the issuer, client and local CA come from kc_pki, which runs first.
+  helm --kube-context "$CTX" upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION" \
+    --namespace argocd --create-namespace -f "$ROOT/platform/bootstrap/argocd-values.yaml" -f "$ROOT/platform/bootstrap/argocd-values-kind.yaml" \
+    -f "$(kc_argocd)" --wait --timeout 10m
 }
 
 seed_git() {
@@ -171,9 +174,10 @@ split_secrets() {
   echo "gp-wl1 API https://$ip:6443, issuer $issuer; OpenBao at $bao"
   local common platform_values
   common='{"platform.example.org/profile":"kind","platform.example.org/platform-repo":"http://gitea-http.gitea.svc:3000/joezuchora/golden-path-k8s.git","platform.example.org/platform-revision":"main","platform.example.org/git-base":"http://gitea-http.gitea.svc:3000"}'
-  platform_values="$(jq -cn --arg ip "$prefix.255.210" --arg host "https://$ip:6443" --arg ca "$(base64 -d <<<"$ca")" --arg iss "$issuer" '{
+  platform_values="$(jq -cn --arg kc "$(kc_ip)" --arg ip "$prefix.255.210" --arg host "https://$ip:6443" --arg ca "$(base64 -d <<<"$ca")" --arg iss "$issuer" '{
     openbao: {enabled: true, loadBalancerIP: $ip, spokes: [{name: "gp-wl1", host: $host, caCert: $ca}]},
-    local: {issuers: [{cluster: "gp-wl1", issuer: $iss}], databaseExposure: "loadBalancer"}}')"
+    local: {issuers: [{cluster: "gp-wl1", issuer: $iss}], databaseExposure: "loadBalancer"},
+    keycloak: {enabled: true, loadBalancerIP: $kc}}')"
   jq -n --argjson a "$common" --arg pv "$platform_values" --arg tv "$(printf 'secrets:\n  backend: openbao\n  openbao: {server: "http://openbao.openbao.svc:8200", authMount: kubernetes, readerMounts: [kubernetes-gp-wl1]}\n')" '{
     apiVersion: "v1", kind: "Secret", type: "Opaque",
     metadata: {name: "cluster-gp-control", namespace: "argocd",
@@ -194,13 +198,21 @@ split_secrets() {
 gitops() {
   step "GitOps: platform project, cluster Secrets (capability labels, D-023), root app"
   k apply -f "$ROOT/platform/bootstrap/project-platform.yaml"
-  if [ "$TOPOLOGY" = split ]; then split_secrets; else k apply -f "$ROOT/platform/bootstrap/cluster-kind.yaml"; fi
+  if [ "$TOPOLOGY" = split ]; then split_secrets; else
+    k apply -f "$ROOT/platform/bootstrap/cluster-kind.yaml"
+    # Per-environment values that aren't in Git (D-081): where Keycloak's issuer is (D-123).
+    k -n argocd annotate secret cluster-in-cluster --overwrite \
+      "platform.example.org/platform-values=$(jq -cn --arg kc "$(kc_ip)" '{keycloak: {enabled: true, loadBalancerIP: $kc}}')" >/dev/null
+  fi
   k apply -f "$ROOT/platform/bootstrap/root-kind.yaml"
 }
 
+# shellcheck disable=SC1091
+. "$ROOT/infra/kind/keycloak.sh"
+
 case "${1:-up}" in
   preflight) preflight ;;
-  up) preflight; cluster; gateway_api; cilium; gitea; argocd; seed_git; gitops; converge
+  up) preflight; cluster; gateway_api; cilium; gitea; kc_pki; argocd; seed_git; gitops; converge; kc_wire
       step "kind-up done ($TOPOLOGY: the platform has converged; Argo CD reconciles it from Gitea)"
       for c in "${CLUSTERS[@]}"; do kc "$c" get nodes -o wide; done ;;
   # Steps that infra/envs/local (Terraform, D-114, D-122) runs after it has created the clusters, Cilium, Gitea, Argo CD and
@@ -209,7 +221,9 @@ case "${1:-up}" in
   tf-lb-pools) for c in "${CLUSTERS[@]}"; do lb_pool "$c"; done ;;
   tf-gitops) seed_git; k apply -f "$ROOT/platform/bootstrap/project-platform.yaml" -f "$ROOT/platform/bootstrap/root-kind.yaml" ;;
   converge) converge ;;
-  sync-git) argocd; seed_git; gitops ;;   # after a local change: re-apply Argo CD's bootstrap-owned values and the cluster Secrets, push the tracked tree to Gitea
+  tf-keycloak-pki) kc_pki ;;
+  tf-keycloak-wire) kc_wire ;;
+  sync-git) kc_pki; argocd; seed_git; gitops ;;   # after a local change: re-apply Argo CD's bootstrap-owned values and the cluster Secrets, push the tracked tree to Gitea
   down) for c in "${CLUSTERS[@]}"; do kind delete cluster --name "$c"; done ;;
-  *) echo "usage: TOPOLOGY=collapsed|split $0 up|down|preflight|sync-git|tf-gateway-crds|tf-lb-pools|tf-gitops|converge"; exit 2 ;;
+  *) echo "usage: TOPOLOGY=collapsed|split $0 up|down|preflight|sync-git|tf-gateway-crds|tf-lb-pools|tf-gitops|converge|tf-keycloak-pki|tf-keycloak-wire"; exit 2 ;;
 esac
