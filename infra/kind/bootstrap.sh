@@ -224,6 +224,9 @@ case "${1:-up}" in
   tf-keycloak-pki) kc_pki ;;
   tf-keycloak-wire) kc_wire ;;
   sync-git) kc_pki; argocd; seed_git; gitops ;;   # after a local change: re-apply Argo CD's bootstrap-owned values and the cluster Secrets, push the tracked tree to Gitea
-  down) for c in "${CLUSTERS[@]}"; do kind delete cluster --name "$c"; done ;;
+  down) # A Terraform-built platform (make local-up, D-122) is torn down by make local-down, so its state stays true.
+    st="$ROOT/infra/envs/local/terraform.tfstate.d/$TOPOLOGY/terraform.tfstate"
+    if [ -f "$st" ] && grep -q '"kind_cluster"' "$st"; then echo "FAIL: this $TOPOLOGY platform was built by Terraform; use make local-down TOPOLOGY=$TOPOLOGY"; exit 1; fi
+    for c in "${CLUSTERS[@]}"; do kind delete cluster --name "$c"; done ;;
   *) echo "usage: TOPOLOGY=collapsed|split $0 up|down|preflight|sync-git|tf-gateway-crds|tf-lb-pools|tf-gitops|converge|tf-keycloak-pki|tf-keycloak-wire"; exit 2 ;;
 esac

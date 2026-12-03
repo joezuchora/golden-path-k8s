@@ -7,7 +7,9 @@ set -euo pipefail
 . ../lib/topology.sh
 jq() { command jq "$@" | tr -d '\r'; }   # the Windows jq build ends lines with CRLF
 fail=0
-labels() { kc -n argocd get secret "$1" -o json | jq -c '.metadata.labels | with_entries(select(.key | startswith("platform.example.org/") or . == "argocd.argoproj.io/secret-type"))'; }
+# The placement contract (D-023): the secret type, the capability labels and the workload group. Ownership labels (ADR-0007,
+# a Terraform-built platform adds them, D-122) aren't part of it.
+labels() { kc -n argocd get secret "$1" -o json | jq -c '.metadata.labels | with_entries(select(.key | startswith("platform.example.org/hosts-") or . == "platform.example.org/workload-group" or . == "argocd.argoproj.io/secret-type"))'; }
 expect() { # secret want-labels-json
   local got; got="$(labels "$1" 2>/dev/null || echo missing)"
   if [ "$(jq -S . <<<"$got" 2>/dev/null)" = "$(jq -S . <<<"$2")" ]; then echo "PASS $1 labels: $got"; else echo "FAIL $1 labels: $got (want $2)"; fail=1; fi

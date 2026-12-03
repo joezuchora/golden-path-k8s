@@ -336,6 +336,10 @@ if compgen -G "infra/envs/*/*.tf" >/dev/null; then
         o = gsub(/\{/, "{", line); c = gsub(/\}/, "}", line); depth += o - c
         if (depth == 0 && (o + c) > 0) { if (!has) print t " (" FILENAME ":" start ")"; t = "" }
       }' infra/envs/local/*.tf)"
+  # The team label marks a tenant namespace for admission and the gateway; platform objects must not carry it (D-122).
+  if awk '/platform_labels = \{/,/^  \}/' infra/envs/local/main.tf | grep -q 'platform.example.org/team'; then
+    fail "infra/envs/local platform_labels carry platform.example.org/team, which makes platform namespaces tenant namespaces (D-122)"
+  else pass "infra/envs/local platform labels carry no team label (D-122)"; fi
   [ -z "$unlabelled" ] && pass "every Kubernetes object infra/envs/local creates carries the platform labels (ADR-0007)" \
     || fail "Kubernetes objects without the platform labels (ADR-0007): $unlabelled"
   untagged="$(find infra -name '*.tf' -not -path '*/.terraform/*' -print0 | xargs -0 awk '
