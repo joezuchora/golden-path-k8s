@@ -145,7 +145,9 @@ gitea() {
 
 argocd() {
   step "Argo CD chart $ARGOCD_CHART_VERSION on $CONTROL"
-  helm --kube-context "$CTX" upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION"     --namespace argocd --create-namespace     -f "$ROOT/platform/bootstrap/argocd-values.yaml" -f "$ROOT/platform/bootstrap/argocd-values-kind.yaml" --wait --timeout 10m
+  # Split: the hub's application controller caches both clusters' resources and was OOM-killed at 1 GiB (D-119).
+  local extra=(); [ "$TOPOLOGY" = split ] && extra=(--set controller.resources.limits.memory=2Gi)
+  helm --kube-context "$CTX" upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION"     --namespace argocd --create-namespace -f "$ROOT/platform/bootstrap/argocd-values.yaml" -f "$ROOT/platform/bootstrap/argocd-values-kind.yaml"     "${extra[@]}" --wait --timeout 10m
 }
 
 seed_git() {
