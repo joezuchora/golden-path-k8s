@@ -121,7 +121,7 @@ resource "helm_release" "cilium_control" {
   values     = local.cilium_values
   set        = concat([{ name = "k8sServiceHost", value = "${local.control}-control-plane" }], local.cilium_split)
   timeout    = 600
-  depends_on = [terraform_data.gateway_crds]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -138,7 +138,7 @@ resource "helm_release" "cilium_workloads" {
   values     = local.cilium_values
   set        = concat([{ name = "k8sServiceHost", value = "${local.workloads}-control-plane" }], local.cilium_split)
   timeout    = 600
-  depends_on = [terraform_data.gateway_crds]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -161,7 +161,7 @@ resource "kubernetes_namespace_v1" "gitea" {
     name   = "gitea"
     labels = local.platform_labels
   }
-  depends_on = [terraform_data.keycloak_wire]
+  depends_on = [helm_release.cilium_control]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -206,7 +206,7 @@ resource "kubernetes_namespace_v1" "argocd" {
     name   = "argocd"
     labels = local.platform_labels
   }
-  depends_on = [terraform_data.keycloak_wire]
+  depends_on = [helm_release.cilium_control]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -214,17 +214,17 @@ resource "kubernetes_namespace_v1" "argocd" {
 
 # --- Keycloak's local CA, serving certificate and admin Secret (D-123), before Argo CD, which trusts the CA for SSO.
 resource "terraform_data" "keycloak_pki" {
-  triggers_replace = [helm_release.cilium_control.id]
+  triggers_replace = [terraform_data.clusters.id]
   provisioner "local-exec" {
     command     = "${local.bootstrap} tf-keycloak-pki"
     interpreter = ["bash", "-c"]
     environment = local.step_env
   }
-  depends_on = [terraform_data.lb_pools]
+  depends_on = [terraform_data.gateway_crds]
 }
 
-# Each API server's trust in Keycloak (D-123). It restarts the API servers, so it runs before anything else is created in
-# the clusters; every in-cluster resource after Cilium and the LB pools depends on it.
+# Each API server's trust in Keycloak (D-123). It restarts the API servers, so it runs before anything runs in the clusters:
+# Cilium, and everything after it, depends on it.
 resource "terraform_data" "keycloak_wire" {
   triggers_replace = [terraform_data.keycloak_pki.id]
   provisioner "local-exec" {

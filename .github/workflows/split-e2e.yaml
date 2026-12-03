@@ -72,6 +72,13 @@ jobs:
             kubectl --context "kind-$c" get events -A --sort-by=.lastTimestamp | tail -30 || true
           done
           kubectl --context kind-gp-control -n openbao logs statefulset/openbao --tail=50 || true
+          for c in gp-control gp-wl1; do
+            echo "=== $c: gateways, LoadBalancer services, IP pools, operator"
+            kubectl --context "kind-$c" get gateways -A -o wide || true
+            kubectl --context "kind-$c" get svc -A --field-selector spec.type=LoadBalancer -o wide || true
+            kubectl --context "kind-$c" get ciliumloadbalancerippools -o wide || true
+            kubectl --context "kind-$c" -n kube-system logs deploy/cilium-operator --tail=30 || true
+          done
       - name: Reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -4,7 +4,7 @@
 #   kc_pki      before Argo CD: a local CA (1 year, renewed a week before expiry), Keycloak's serving certificate, its admin
 #               Secret and the test users' passwords (Secret keycloak/keycloak-test-users), in namespace keycloak (control)
 #   kc_argocd   the Argo CD values for SSO with Keycloak (issuer, client, the CA as rootCA): prints a values file path
-#   kc_wire     right after kc_pki, before Argo CD and any webhook exist (the switch restarts the API servers): each API
+#   kc_wire     right after kc_pki, before anything runs in the clusters (the switch restarts the API servers): each API
 #               server's structured authentication config, which trusts Keycloak as a JWT issuer (F72, F78), written to its
 #               node and switched on with one atomic manifest change. It needs only the CA, not a running Keycloak.
 # The CA key isn't kept; nothing here is written to Git.
