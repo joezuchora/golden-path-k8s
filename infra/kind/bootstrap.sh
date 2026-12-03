@@ -212,7 +212,9 @@ case "${1:-up}" in
       for c in "${CLUSTERS[@]}"; do kc "$c" get nodes -o wide; done ;;
   # Steps that infra/envs/local (Terraform, D-114, D-122) runs after it has created the clusters, Cilium, Gitea, Argo CD and
   # the cluster Secrets: what needs CRDs that exist only at runtime, Git content, or a wait.
-  tf-gateway-crds) cluster; gateway_api ;;   # cluster: the clusters exist (Terraform made them); this exports their kubeconfig
+  # Terraform made the clusters: only export their kubeconfig (never fall through to kind create), then the CRDs.
+  tf-gateway-crds) for c in "${CLUSTERS[@]}"; do kind export kubeconfig --name "$c" || { echo "FAIL: no kind cluster $c (Terraform should have created it)"; exit 1; }; done
+                   gateway_api ;;
   tf-lb-pools) for c in "${CLUSTERS[@]}"; do lb_pool "$c"; done ;;
   tf-gitops) seed_git; k apply -f "$ROOT/platform/bootstrap/project-platform.yaml" -f "$ROOT/platform/bootstrap/root-kind.yaml" ;;
   converge) converge ;;
