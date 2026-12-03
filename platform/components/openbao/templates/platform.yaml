@@ -59,4 +59,67 @@ spec:
               echo "auth mount kubernetes-{{ .name }} configured"
               {{- end }}
       volumes: [{name: spokes, configMap: {name: openbao-spokes}}]
+---
+# Offboarding (D-119): when a team or env is removed, its tenant namespace goes, and this sweep removes the team's KV mount,
+# policies and roles. A PostDelete hook in the tenancy chart can't do it: Argo CD renders hooks from Git, and offboarding has
+# already removed the team file. The init container lists the tenant namespaces (read-only); the sweep never touches a
+# mount whose tenant namespace still exists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: openbao-sweep}
+rules: [{apiGroups: [""], resources: [namespaces], verbs: [list]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: openbao-sweep}
+subjects: [{kind: ServiceAccount, name: openbao-config, namespace: {{ .Release.Namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: openbao-sweep}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: openbao-sweep}
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: openbao-config
+          restartPolicy: Never
+          securityContext: {runAsNonRoot: true, runAsUser: 100, seccompProfile: {type: RuntimeDefault}}
+          initContainers:
+            - name: tenants
+              image: {{ .Values.sweep.kubectlImage | quote }}
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
+              command: [/bin/sh, -ec, "kubectl get namespaces -l platform.example.org/tenant-scope=control-plane -o name >/shared/tenants"]
+              volumeMounts: [{name: shared, mountPath: /shared}]
+          containers:
+            - name: sweep
+              image: "quay.io/openbao/openbao:{{ .Values.openbao.server.image.tag }}"
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
+              env:
+                - {name: BAO_ADDR, value: "http://openbao.{{ .Release.Namespace }}.svc:8200"}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  export BAO_TOKEN="$(bao write -field=token auth/kubernetes/login role=platform-config jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)"
+                  tenants="$(cat /shared/tenants)"
+                  for m in $(bao secrets list -format=json | grep -o '"kv-[a-z0-9-]*/"' | tr -d '"/'); do
+                    key="${m#kv-}"
+                    echo "$tenants" | grep -qx "namespace/tenant-$key" && continue
+                    for a in $(bao auth list -format=json | grep -o '"kubernetes[a-z0-9-]*/"' | tr -d '"/'); do
+                      bao delete "auth/$a/role/tenant-$key-writer" >/dev/null; bao delete "auth/$a/role/tenant-$key-reader" >/dev/null
+                    done
+                    bao policy delete "tenant-$key-writer" >/dev/null; bao policy delete "tenant-$key-reader" >/dev/null
+                    bao secrets disable "$m"
+                    echo "OpenBao: removed $m and its roles and policies (tenant-$key is gone)"
+                  done
+              volumeMounts: [{name: shared, mountPath: /shared}]
+          volumes: [{name: shared, emptyDir: {}}]
 {{- end }}

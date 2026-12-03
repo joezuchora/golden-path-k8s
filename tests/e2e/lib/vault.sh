@@ -44,3 +44,9 @@ vault_gone() {
     local t; bao_open && t="$(_writer_token "$1")" && [ "$(bao_read "$t" "kv-$1" "$2")" = 404 ]
   else local out; out="$(kc -n "vault-$1" get secret "$2" 2>&1)" && return 1; [[ "$out" == *NotFound* || "$out" == *"not found"* ]]; fi
 }
+# bao_mount_exists <mount>: the mount exists in OpenBao (split). Asks as the platform's own configuration identity
+# (openbao/openbao-config, D-119), the identity that creates and sweeps tenant mounts; tenants can't list mounts.
+bao_mount_exists() {
+  local t; bao_open && t="$(bao_login kubernetes platform-config "$(kc -n openbao create token openbao-config --duration 10m)")" || return 2
+  curl -s -H "X-Vault-Token: $t" "http://127.0.0.1:$BAO_PORT/v1/sys/mounts" | jq -e --arg m "$1/" 'has($m) or (.data // {} | has($m))' >/dev/null
+}
