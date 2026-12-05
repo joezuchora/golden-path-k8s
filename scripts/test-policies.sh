@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-policies.sh: `make test-policies` (CLAUDE.md invariant: pass and fail cases for every policy).
-#   1. Render the policy set exactly as the cluster gets it: kyverno-policies (cluster-wide) and the tenancy chart's
+#   1. Render the policy set exactly as the cluster gets it: kyverno-policies and kyverno-control-plane (cluster-wide) and the tenancy chart's
 #      per-team instances for the test team (team-a), for both the kind and the AKS profile (D-055).
 #   2. Check every policy has a test directory and a docs page, sets failurePolicy: Fail, and that every message gives
 #      what failed, why, the fix and a docs link (ADR-0012).
@@ -12,7 +12,9 @@ export PATH="$ROOT/.bin:$PATH"
 T="$ROOT/platform/policies/tests"
 R="$T/.rendered"
 rm -rf "$R"; mkdir -p "$R"
-helm template kp "$ROOT/platform/components/kyverno-policies" -f "$ROOT/platform/components/kyverno-policies/values.yaml" --show-only templates/policies.yaml >"$R/cluster.yaml"
+# Cluster-wide policies: kyverno-policies (app namespaces, workloads) and kyverno-control-plane (tenant namespaces, D-118).
+{ helm template kp "$ROOT/platform/components/kyverno-policies" -f "$ROOT/platform/components/kyverno-policies/values.yaml" --show-only templates/policies.yaml
+  helm template kcp "$ROOT/platform/components/kyverno-control-plane" -f "$ROOT/platform/components/kyverno-control-plane/values.yaml"     --show-only templates/tenant-namespace-xrs-only.yaml; } >"$R/cluster.yaml"
 for profile in kind aks; do
   extra=(); [ "$profile" = kind ] && extra=(-f "$ROOT/platform/tenancy/chart/values-kind.yaml")
   helm template t "$ROOT/platform/tenancy/chart" -f "$ROOT/platform/tenancy/chart/values.yaml" "${extra[@]}" \

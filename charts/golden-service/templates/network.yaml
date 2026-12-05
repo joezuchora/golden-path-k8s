@@ -1,5 +1,5 @@
 # Contract P1: app-specific L3/L4 allows on top of the namespace baseline (default deny, DNS, ingress from the gateway).
-{{- $dbEgress := and .Values.dependencies.postgres (eq .Values.platform.dependencyEgress "inCluster") }}
+{{- $dbEgress := and .Values.dependencies.postgres (has .Values.platform.dependencyEgress (list "inCluster" "cidr")) }}
 {{- $entraEgress := and .Values.identity.enabled (eq .Values.platform.identityEgress "world") }}
 {{- $hasEgress := or .Values.network.allowToApps $dbEgress $entraEgress }}
 {{- if or .Values.network.allowFromApps $hasEgress }}
@@ -27,6 +27,13 @@ spec:
       toPorts: [{ports: [{port: {{ .port | quote }}, protocol: TCP}]}]
     {{- end }}
     {{- if $dbEgress }}
+    {{- if eq .Values.platform.dependencyEgress "cidr" }}
+    {{- if not .Values.platform.dependencyCIDRs }}{{ fail "platform.dependencyEgress=cidr needs platform.dependencyCIDRs (cluster Secret golden-service-values, D-121)" }}{{ end }}
+    # The composed databases are on another cluster (split kind, D-121): their endpoints come from the platform's address
+    # range for database endpoints, set per cluster by the platform (never by the team).
+    - toCIDR: {{ toJson .Values.platform.dependencyCIDRs }}
+      toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    {{- else }}
     {{- range .Values.dependencies.postgres }}
     # The composed database (local composition: CloudNativePG in tenant-<team>-<env>, labeled by the composition).
     - toEndpoints:
@@ -34,6 +41,7 @@ spec:
             k8s:io.kubernetes.pod.namespace: tenant-{{ $.Release.Namespace }}
             platform.example.org/dependency: {{ . }}
       toPorts: [{ports: [{port: "5432", protocol: TCP}]}]
+    {{- end }}
     {{- end }}
     {{- end }}
     {{- if $entraEgress }}

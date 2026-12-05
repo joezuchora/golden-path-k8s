@@ -6,5 +6,5 @@ if gitea GET "/repos/team-a/deploy/contents/xrs/dev/sideloaded.yaml?ref=main" | 
   n="$(pr_delete_file team-a/deploy "j2-cleanup-$(date +%s)" xrs/dev/sideloaded.yaml "Remove the helper deployment")"
   pr_merge team-a/deploy "$n" >/dev/null
 fi
-kubectl -n argocd annotate application team-a-xrs-dev argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
+kc -n argocd annotate application team-a-xrs-dev argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
 echo "j2 cleaned up"

@@ -1,0 +1,6 @@
+dependencies:
+- name: openbao
+  repository: https://openbao.github.io/openbao-helm
+  version: 0.30.7
+digest: sha256:034cc18ee3956c955a91774e16f4f0d97289405d1eda7487758d8e3e1ee7916e
+generated: "2026-12-01T20:11:14.7731756-05:00"

@@ -1,0 +1,136 @@
+{{- if .Values.openbao.enabled }}
+{{- if not .Values.openbao.loadBalancerIP }}{{ fail "openbao.enabled needs openbao.loadBalancerIP (cluster Secret platform-values, infra/kind/bootstrap.sh)" }}{{ end }}
+# Reachable from the workload clusters at a fixed LoadBalancer IP, announced on the kind network (L2, D-113).
+apiVersion: v1
+kind: Service
+metadata:
+  name: openbao-lb
+  annotations: {lbipam.cilium.io/ips: {{ .Values.openbao.loadBalancerIP | quote }}}
+spec:
+  type: LoadBalancer
+  selector: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: {{ .Release.Name }}, component: server}
+  ports: [{name: http, port: 8200, targetPort: 8200}]
+---
+# The identity that configures OpenBao after self-initialization: the platform-config role (values.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: openbao-config}
+---
+# One Kubernetes auth mount per workload cluster, kubernetes-<cluster>. No reviewer token is stored: OpenBao reviews each
+# client's token with that token itself (F70), so the clients get system:auth-delegator on their own cluster (tenancy).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: openbao-spokes}
+data:
+  {{- range .Values.openbao.spokes }}
+  {{ .name }}.host: {{ .host | quote }}
+  {{ .name }}.ca: {{ .caCert | quote }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openbao-spokes
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      serviceAccountName: openbao-config
+      restartPolicy: OnFailure
+      securityContext: {runAsNonRoot: true, runAsUser: 100, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: configure
+          image: "quay.io/openbao/openbao:{{ .Values.openbao.server.image.tag }}"
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
+          env: [{name: BAO_ADDR, value: "http://openbao.{{ .Release.Namespace }}.svc:8200"}]
+          volumeMounts: [{name: spokes, mountPath: /spokes}]
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              export BAO_TOKEN="$(bao write -field=token auth/kubernetes/login role=platform-config jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)"
+              {{- range .Values.openbao.spokes }}
+              bao auth list -format=json | grep -q '"kubernetes-{{ .name }}/"' || bao auth enable -path=kubernetes-{{ .name }} kubernetes
+              bao write auth/kubernetes-{{ .name }}/config kubernetes_host="$(cat /spokes/{{ .name }}.host)" \
+                kubernetes_ca_cert=@/spokes/{{ .name }}.ca disable_local_ca_jwt=true
+              echo "auth mount kubernetes-{{ .name }} configured"
+              {{- end }}
+      volumes: [{name: spokes, configMap: {name: openbao-spokes}}]
+---
+# Offboarding (D-119): when a team or env is removed, its tenant namespace goes, and this sweep removes the team's KV mount,
+# policies and roles. A PostDelete hook in the tenancy chart can't do it: Argo CD renders hooks from Git, and offboarding has
+# already removed the team file. The init container lists the tenant namespaces (read-only); the sweep never touches a
+# mount whose tenant namespace still exists or that is younger than sweep.graceSeconds (onboarding race), and refuses to
+# run when the namespace list is empty while mounts exist.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: openbao-sweep}
+rules: [{apiGroups: [""], resources: [namespaces], verbs: [list]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: openbao-sweep}
+subjects: [{kind: ServiceAccount, name: openbao-config, namespace: {{ .Release.Namespace }}}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: openbao-sweep}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: openbao-sweep}
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: openbao-config
+          restartPolicy: Never
+          securityContext: {runAsNonRoot: true, runAsUser: 100, seccompProfile: {type: RuntimeDefault}}
+          initContainers:
+            - name: tenants
+              image: {{ .Values.sweep.kubectlImage | quote }}
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
+              command: [/bin/sh, -ec, "kubectl get namespaces -l platform.example.org/tenant-scope=control-plane -o name >/shared/tenants"]
+              volumeMounts: [{name: shared, mountPath: /shared}]
+          containers:
+            - name: sweep
+              image: "quay.io/openbao/openbao:{{ .Values.openbao.server.image.tag }}"
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
+              env:
+                - {name: BAO_ADDR, value: "http://openbao.{{ .Release.Namespace }}.svc:8200"}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  export BAO_TOKEN="$(bao write -field=token auth/kubernetes/login role=platform-config jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)"
+                  tenants="$(cat /shared/tenants)"
+                  mounts="$(bao secrets list -format=json | grep -o '"kv-[a-z0-9-]*/"' | tr -d '"/')"
+                  # A failed or mis-labelled namespace list must never look like "every team is gone".
+                  if [ -z "$tenants" ] && [ -n "$mounts" ]; then echo "refusing to sweep: no tenant namespaces listed while kv mounts exist"; exit 1; fi
+                  now="$(date +%s)"
+                  for m in $mounts; do
+                    key="${m#kv-}"
+                    echo "$tenants" | grep -qx "namespace/tenant-$key" && continue
+                    # The tenancy PreSync hook creates the mount moments before Argo CD creates the tenant namespace, and the
+                    # namespace list above can be older than the mount list; so a mount younger than the grace period is kept.
+                    created="$(bao read -field=description "sys/mounts/$m/tune" 2>/dev/null | sed -n 's/^created=//p')"
+                    if [ -n "$created" ] && [ $((now - created)) -lt {{ .Values.sweep.graceSeconds }} ]; then
+                      echo "keeping $m: created $((now - created)) s ago, inside the grace period"; continue
+                    fi
+                    for a in $(bao auth list -format=json | grep -o '"kubernetes[a-z0-9-]*/"' | tr -d '"/'); do
+                      bao delete "auth/$a/role/tenant-$key-writer" >/dev/null; bao delete "auth/$a/role/tenant-$key-reader" >/dev/null
+                    done
+                    bao policy delete "tenant-$key-writer" >/dev/null; bao policy delete "tenant-$key-reader" >/dev/null
+                    bao secrets disable "$m"
+                    echo "OpenBao: removed $m and its roles and policies (tenant-$key is gone)"
+                  done
+              volumeMounts: [{name: shared, mountPath: /shared}]
+          volumes: [{name: shared, emptyDir: {}}]
+{{- end }}

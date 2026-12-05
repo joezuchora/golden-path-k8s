@@ -13,14 +13,14 @@ export MSYS_NO_PATHCONV=1
 PKGS=functions.pkg.crossplane.io,providers.pkg.crossplane.io
 
 echo "--- Crossplane packages"
-kubectl get "$PKGS" -o wide 2>/dev/null
-unhealthy="$(kubectl get "$PKGS" -o json 2>/dev/null | jq -r '.items[]
+kc get "$PKGS" -o wide 2>/dev/null
+unhealthy="$(kc get "$PKGS" -o json 2>/dev/null | jq -r '.items[]
   | select(any(.status.conditions[]?; .type == "Healthy" and .status == "True") | not) | "\(.kind)/\(.metadata.name)"')"
 [ -n "$unhealthy" ] || { echo "every Crossplane package is Healthy; registry probe skipped"; exit 0; }
-kubectl get "$PKGS",functionrevisions.pkg.crossplane.io,providerrevisions.pkg.crossplane.io -o json 2>/dev/null | jq -r '.items[]
+kc get "$PKGS",functionrevisions.pkg.crossplane.io,providerrevisions.pkg.crossplane.io -o json 2>/dev/null | jq -r '.items[]
   | "\(.kind)/\(.metadata.name): " + ([.status.conditions[]? | "\(.type)=\(.status) \(.reason // "") \(.message // "")"] | join(" | "))'
 
-node="$(kubectl -n crossplane-system get pods -l app=crossplane -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null)"
+node="$(kc -n crossplane-system get pods -l app=crossplane -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null)"
 # shellcheck disable=SC2016  # expanded by the probe's shell, not this one
 probe='for u in https://xpkg.crossplane.io/v2/ https://ghcr.io/v2/; do for i in 1 2 3; do
   curl -sS -o /dev/null --max-time 15 -w "$u try $i: ip=%{remote_ip} dns=%{time_namelookup}s connect=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s http=%{http_code}\n" "$u" 2>&1
@@ -28,14 +28,14 @@ done; done'
 
 echo "--- pod network, node ${node:-any} (Crossplane's path)"
 ns=registry-probe
-kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kc create namespace "$ns" --dry-run=client -o yaml | kc apply -f - >/dev/null
 overrides='{"apiVersion":"v1","spec":{}}'
 [ -z "$node" ] || overrides="{\"apiVersion\":\"v1\",\"spec\":{\"nodeName\":\"$node\"}}"
-kubectl -n "$ns" run probe --image "$CURL_IMAGE" --restart=Never --overrides "$overrides" --command -- sh -c "$probe" >/dev/null
-kubectl -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded pod/probe --timeout=180s >/dev/null \
-  || { echo "probe pod didn't finish:"; kubectl -n "$ns" describe pod probe | tail -15; }
-kubectl -n "$ns" logs probe
-kubectl delete namespace "$ns" --wait=false >/dev/null
+kc -n "$ns" run probe --image "$CURL_IMAGE" --restart=Never --overrides "$overrides" --command -- sh -c "$probe" >/dev/null
+kc -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded pod/probe --timeout=180s >/dev/null \
+  || { echo "probe pod didn't finish:"; kc -n "$ns" describe pod probe | tail -15; }
+kc -n "$ns" logs probe
+kc delete namespace "$ns" --wait=false >/dev/null
 
 if [ -n "$node" ] && docker exec "$node" sh -c 'command -v curl' >/dev/null 2>&1; then
   echo "--- node network, $node (containerd's path)"

@@ -2,14 +2,15 @@
 # An in-cluster HTTPS client for the journeys. Docker Desktop can't route to kind node IPs (F37), so routes are tested
 # from a pod: it resolves app hosts to the platform Gateway's address and trusts the kind platform CA (D-051).
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/topology.sh"
 CLIENT_NS=e2e-client
 CURL_IMAGE="cgr.dev/chainguard/curl:latest-dev@sha256:370e6d7f10a00b6d350eefb357dbae835339a84b56de61ada6866494ff916f0d"
 client_up() {
-  kubectl create namespace "$CLIENT_NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  kubectl -n cert-manager get secret platform-ca -o jsonpath='{.data.ca\.crt}' | base64 -d >/tmp/platform-ca.$$
-  kubectl -n "$CLIENT_NS" create configmap platform-ca --from-file=ca.crt=/tmp/platform-ca.$$ --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kw create namespace "$CLIENT_NS" --dry-run=client -o yaml | kw apply -f - >/dev/null
+  kw -n cert-manager get secret platform-ca -o jsonpath='{.data.ca\.crt}' | base64 -d >/tmp/platform-ca.$$
+  kw -n "$CLIENT_NS" create configmap platform-ca --from-file=ca.crt=/tmp/platform-ca.$$ --dry-run=client -o yaml | kw apply -f - >/dev/null
   rm -f /tmp/platform-ca.$$
-  kubectl -n "$CLIENT_NS" apply -f - >/dev/null <<EOF
+  kw -n "$CLIENT_NS" apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Pod
 metadata: {name: client}
@@ -21,12 +22,12 @@ spec:
       volumeMounts: [{name: ca, mountPath: /ca}]
   volumes: [{name: ca, configMap: {name: platform-ca}}]
 EOF
-  kubectl -n "$CLIENT_NS" wait --for=condition=Ready pod/client --timeout=120s >/dev/null
+  kw -n "$CLIENT_NS" wait --for=condition=Ready pod/client --timeout=120s >/dev/null
 }
 # client_exec <cmd…>: run a command in the client pod with its arguments passed through unchanged (MSYS_NO_PATHCONV: on
 # Git Bash, a pod-side path such as /ca/ca.crt would otherwise be rewritten to a Windows path before kubectl sees it).
-client_exec() { MSYS_NO_PATHCONV=1 kubectl -n "$CLIENT_NS" exec client -- "$@"; }
-gateway_ip() { kubectl -n platform-gateway get gateway platform -o jsonpath='{.status.addresses[0].value}'; }
+client_exec() { MSYS_NO_PATHCONV=1 kw -n "$CLIENT_NS" exec client -- "$@"; }
+gateway_ip() { kw -n platform-gateway get gateway platform -o jsonpath='{.status.addresses[0].value}'; }
 # in_curl <host> <scheme> <path> [curl args…] → prints "<http code> <body>"
 in_curl() {
   local host=$1 scheme=$2 path=$3; shift 3

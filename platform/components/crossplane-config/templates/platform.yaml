@@ -116,17 +116,22 @@ spec:
 {{- if eq $p "local" }}
 {{- if not .Values.local.issuer }}{{ fail "compositionProvider=local needs local.issuer (values-kind.yaml): the service-account issuer of the kind cluster" }}{{ end }}
 ---
-# kind's counterpart of the azure-platform EnvironmentConfig that infra/aks/aks.sh writes (D-104): the OIDC issuer of the
-# one cluster, which is both control plane and workload cluster, in the "shared" workload group (D-079). AppIdentity's
-# local composition records the federation it would create, and the e2e checks real projected tokens against it.
+# kind's counterpart of the azure-platform EnvironmentConfig that infra/aks/aks.sh writes (D-104): the OIDC issuers of the
+# workload clusters in the "shared" workload group (D-079). Collapsed: the one cluster, which is both control plane and
+# workload cluster. Split (D-112): gp-wl1's own issuer, from the cluster Secret's platform-values (local.issuers).
+# AppIdentity's local composition records the federation it would create, and the e2e checks real projected tokens against it.
 apiVersion: apiextensions.crossplane.io/v1beta1
 kind: EnvironmentConfig
 metadata: {name: local-platform}
 data:
   tenantId: local
+  # loadBalancer when apps run on another cluster than their databases (split, D-121); default: in-cluster Service DNS.
+  databaseExposure: {{ .Values.local.databaseExposure | default "clusterService" | quote }}
   workloadIssuers:
     shared:
-      - {cluster: in-cluster, issuer: {{ .Values.local.issuer | quote }}}
+      {{- range (.Values.local.issuers | default (list (dict "cluster" "in-cluster" "issuer" .Values.local.issuer))) }}
+      - {cluster: {{ .cluster }}, issuer: {{ .issuer | quote }}}
+      {{- end }}
 {{- end }}
 {{- range $path, $_ := .Files.Glob (printf "compositions/%s/*.yaml" $p) }}
 ---
@@ -147,6 +152,12 @@ rules:
   - apiGroups: [external-secrets.io]
     resources: [pushsecrets]
     verbs: ["*"]
+  {{- if eq $p "local" }}
+  # The database endpoint a workload cluster reaches (split, D-121); only the local composition composes Services.
+  - apiGroups: [""]
+    resources: [services]
+    verbs: ["*"]
+  {{- end }}
   # Compositions read the XR's Namespace (ExtraResources) to derive tags (ADR-0007, F36).
   - apiGroups: [""]
     resources: [namespaces]
