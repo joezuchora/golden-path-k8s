@@ -40,9 +40,9 @@ replicas: 1
 ' "$HELLO_SIGNED" >/tmp/nc-other.$$
 ship team-b api dev /tmp/nc-api.$$ nc-api >/dev/null; ship team-b web dev /tmp/nc-web.$$ nc-web >/dev/null
 ship team-b other dev /tmp/nc-other.$$ nc-other >/dev/null; rm -f /tmp/nc-*.$$
-wait_app team-b-api-dev-in-cluster Synced Healthy 420 || fail=1
-wait_app team-b-web-dev-in-cluster Synced Healthy 420 || fail=1
-wait_app team-b-other-dev-in-cluster Synced Healthy 420 || fail=1
+wait_app team-b-api-dev-$GP_WL_CLUSTER Synced Healthy 420 || fail=1
+wait_app team-b-web-dev-$GP_WL_CLUSTER Synced Healthy 420 || fail=1
+wait_app team-b-other-dev-$GP_WL_CLUSTER Synced Healthy 420 || fail=1
 client_up
 # --- PROFILE (kind): hostnames, CA and pins. AKS profiles replace this block in Phase 4. ---
 DOMAIN=apps.kind.test; CILIUM_PIN=v1.20.4; GATEWAY_API_PIN=v1.6.3
@@ -53,7 +53,7 @@ wait_http "$W" / 200 180 >/dev/null && ok "1 HTTPS listener with a cert-manager 
 [ "$(in_curl "$A" https /v1/orders -H 'x-team: b' | tail -1)" = 200 ] && ok "2 host + path prefix /v1 → 200" || bad "2 path prefix"
 [ "$(in_curl "$A" https /other -H 'x-team: b' | tail -1)" = 404 ] && ok "2 outside the prefix → 404" || bad "2 outside prefix"
 [ "$(in_curl "$A" https /v1/orders | tail -1)" = 404 ] && ok "3 header match: without x-team → 404" || bad "3 header match"
-weights="$(kubectl -n team-b-dev get httproute web -o jsonpath='{range .spec.rules[0].backendRefs[*]}{.name}={.weight} {end}')"
+weights="$(kw -n team-b-dev get httproute web -o jsonpath='{range .spec.rules[0].backendRefs[*]}{.name}={.weight} {end}')"
 [ "$weights" = "web=50 web-canary=50 " ] && ok "4 weighted backends configured: $weights" || bad "4 backend weights are '$weights'"
 tracks="$(for i in $(seq 1 30); do in_curl "$W" https / -D - -o /dev/null | grep -i '^x-app-track:' | tr -d '\r' | awk '{print $2}'; done | sort | uniq -c | tr '\n' ' ')"
 case "$tracks" in *stable*canary*|*canary*stable*) ok "4 weighted backends split traffic: $tracks" ;; *) bad "4 weighted backends: $tracks" ;; esac
@@ -79,9 +79,9 @@ set +e; client_exec curl -s -m 5 -o /dev/null http://api.team-b-dev.svc.cluster.
 [ "$rc" = 28 ] && ok "ingress only from the gateway: a pod outside it times out on api directly (curl exit 28), while the gateway path answers"   || bad "direct ingress to api: curl exit $rc (want 28, a timeout)"
 
 echo "== controller versions (D-039: installed patches)"
-cv="$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}')"
+cv="$(kw -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}')"
 case "$cv" in *:$CILIUM_PIN*) ok "Cilium $cv";; *) bad "Cilium image $cv (pin $CILIUM_PIN)";; esac
-gv="$(kubectl get crd httproutes.gateway.networking.k8s.io -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}')"
+gv="$(kw get crd httproutes.gateway.networking.k8s.io -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}')"
 [ "$gv" = "$GATEWAY_API_PIN" ] && ok "Gateway API CRDs $gv" || bad "Gateway API CRDs $gv (pin $GATEWAY_API_PIN)"
 echo "INFO the L7/FQDN add-on profile (D-021) isn't exercised in Phase 3; it is proven with the byo and managed profiles in Phase 4"
 exit $fail

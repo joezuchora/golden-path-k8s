@@ -12,9 +12,17 @@ global:
     deployRepoTemplate: ""
 # Team file, optional (D-079): the workload group each env's apps run in, e.g. {dev: shared}. Absent envs use "shared".
 workloadGroups: {}
-# Connection-secret backend (D-064): kubernetes (kind: a vault namespace per team and env) | keyvault (AKS, D-078).
+# Connection-secret backend (D-064): kubernetes (kind: a vault namespace per team and env) | keyvault (AKS, D-078) |
+# openbao (split kind: a KV mount per team and env in OpenBao on the control cluster, D-113).
 secrets:
   backend: ""
+  # openbao backend only. server, authMount and (control plane) readerMounts come from the cluster Secret's tenancy-values.
+  openbao:
+    server: ""
+    authMount: ""
+    readerMounts: []
+    # The configuration Jobs' image: the OpenBao server image (platform/components/openbao, D-113); make validate checks they match.
+    image: quay.io/openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f
 # keyvault backend only (D-078, D-081, D-099): per team and env, the Key Vault, the two ESO identities and the Crossplane
 # provider identity Terraform created. Written by infra/aks/aks.sh into the cluster Secret annotation
 # platform.example.org/tenancy-values; never in Git.

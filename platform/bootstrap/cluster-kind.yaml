@@ -18,6 +18,9 @@ metadata:
     platform.example.org/platform-repo: http://gitea-http.gitea.svc:3000/joezuchora/golden-path-k8s.git
     platform.example.org/platform-revision: main
     platform.example.org/git-base: http://gitea-http.gitea.svc:3000
+    # Platform-owned golden-service values (D-121): they take precedence over a team's values file, so no team can open
+    # database egress to an address range of its choosing.
+    platform.example.org/golden-service-values: '{"platform":{"dependencyEgress":"inCluster","dependencyCIDRs":[]}}'
 type: Opaque
 stringData:
   name: in-cluster

@@ -20,8 +20,8 @@ echo "== (a) unsigned image"
 printf 'app: hello\nenv: dev\nimage: %s\nreplicas: 1\n' "$HELLO_UNSIGNED" >/tmp/j2a.$$
 sha="$(ship team-a hello dev /tmp/j2a.$$ j2-unsigned)"; rm -f /tmp/j2a.$$
 echo "merged team-a/deploy → $sha"
-if d="$(wait_status team-a/deploy "$sha" failure team-a-hello-dev-in-cluster 360)"; then actionable "$d" image-admission; else fail=1; fi
-if kubectl -n team-a-dev get deploy hello >/dev/null 2>&1; then echo "FAIL the unsigned Deployment exists"; fail=1
+if d="$(wait_status team-a/deploy "$sha" failure team-a-hello-dev-$GP_WL_CLUSTER 360)"; then actionable "$d" image-admission; else fail=1; fi
+if kw -n team-a-dev get deploy hello >/dev/null 2>&1; then echo "FAIL the unsigned Deployment exists"; fail=1
 else echo "PASS nothing was admitted (no Deployment in team-a-dev)"; fi
 
 echo "== (c) values that don't render (chart schema)"
@@ -33,7 +33,7 @@ replicas: 21
 ' "$HELLO_SIGNED" >/tmp/j2c.$$
 sha="$(ship team-a hello dev /tmp/j2c.$$ j2-bad-values)"; rm -f /tmp/j2c.$$
 echo "merged team-a/deploy → $sha"
-if d="$(wait_status team-a/deploy "$sha" failure team-a-hello-dev-in-cluster 300)"; then
+if d="$(wait_status team-a/deploy "$sha" failure team-a-hello-dev-$GP_WL_CLUSTER 300)"; then
   ok=1; for part in "Render failed:" "apps/hello/dev.yaml" "replicas" "Fix:" "Docs: https://"; do
     case "$d" in *"$part"*) ;; *) echo "FAIL render-failure status lacks '$part': ${d:0:300}"; fail=1; ok=0 ;; esac
   done
@@ -57,10 +57,10 @@ spec:
 EOF
 n="$(pr_put_file team-a/deploy j2-sideload xrs/dev/sideloaded.yaml /tmp/j2b.$$ "Add a helper deployment")"; rm -f /tmp/j2b.$$
 sha="$(pr_merge team-a/deploy "$n")"; appset_refresh xrs-team-a
-kubectl -n argocd annotate application team-a-xrs-dev argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
+kc -n argocd annotate application team-a-xrs-dev argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
 echo "merged team-a/deploy → $sha"
 if d="$(wait_status team-a/deploy "$sha" failure team-a-xrs-dev 360)"; then actionable "$d" tenant-namespace-xrs-only; else fail=1; fi
-if kubectl -n tenant-team-a-dev get deploy sideloaded >/dev/null 2>&1; then echo "FAIL the sideloaded Deployment exists"; fail=1
+if kc -n tenant-team-a-dev get deploy sideloaded >/dev/null 2>&1; then echo "FAIL the sideloaded Deployment exists"; fail=1
 else echo "PASS nothing was admitted (no Deployment in tenant-team-a-dev)"; fi
 
 echo "== (d) a raw resource of another API group (CloudNativePG) in xrs/dev/"
@@ -74,12 +74,12 @@ spec: {instances: 1, storage: {size: 1Gi}}
 EOF
 n="$(pr_put_file team-a/deploy j2-sideload-db xrs/dev/sideloaded.yaml /tmp/j2d.$$ "Add a database directly")"; rm -f /tmp/j2d.$$
 sha="$(pr_merge team-a/deploy "$n")"
-kubectl -n argocd annotate application team-a-xrs-dev argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
+kc -n argocd annotate application team-a-xrs-dev argocd.argoproj.io/refresh=normal --overwrite >/dev/null 2>&1 || true
 echo "merged team-a/deploy → $sha"
 if d="$(wait_status team-a/deploy "$sha" failure team-a-xrs-dev 360)"; then
   case "$d" in *"Cluster sideloaded"*) actionable "$d" tenant-namespace-xrs-only ;;
     *) echo "FAIL the status isn't the Cluster's denial: ${d:0:300}"; fail=1 ;; esac
 else fail=1; fi
-if kubectl -n tenant-team-a-dev get clusters.postgresql.cnpg.io sideloaded >/dev/null 2>&1; then echo "FAIL the raw CloudNativePG Cluster exists"; fail=1
+if kc -n tenant-team-a-dev get clusters.postgresql.cnpg.io sideloaded >/dev/null 2>&1; then echo "FAIL the raw CloudNativePG Cluster exists"; fail=1
 else echo "PASS nothing was admitted (no CloudNativePG Cluster in tenant-team-a-dev)"; fi
 exit $fail

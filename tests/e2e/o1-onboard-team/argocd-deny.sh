@@ -17,7 +17,7 @@ expect "team-a can-i get platform/*" '{"value":"no"}' "$(argo "$TA" GET /account
 # (D-061). A missing target fails the test; it never turns into a skipped check.
 own=team-a-xrs-dev; other=team-b-xrs-dev
 for a in $own $other; do
-  [ "$(kubectl -n argocd get application "$a" -o jsonpath='{.spec.project}' 2>/dev/null)" = "${a%%-xrs-*}" ]     || { echo "FAIL precondition: application $a doesn't exist in project ${a%%-xrs-*}"; fail=1; }
+  [ "$(kc -n argocd get application "$a" -o jsonpath='{.spec.project}' 2>/dev/null)" = "${a%%-xrs-*}" ]     || { echo "FAIL precondition: application $a doesn't exist in project ${a%%-xrs-*}"; fail=1; }
 done
 expect "team-a GET own application $own" 200 "$(argo "$TA" GET "/applications/$own" | code_of)"
 expect "team-a GET application $other (team-b)" 403 "$(argo "$TA" GET "/applications/$other" | code_of)"

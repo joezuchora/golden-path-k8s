@@ -1,0 +1,10 @@
+# Split topology only (D-113, ADR-0015): announce LoadBalancer IPs on the kind Docker network with ARP, so a service on one
+# kind cluster (OpenBao on gp-control) is reachable from the other (gp-wl1). Applied by infra/kind/bootstrap.sh.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: kind-network
+spec:
+  interfaces: ["^eth0$"]
+  loadBalancerIPs: true
+  externalIPs: false

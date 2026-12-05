@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Ship and remove apps the way a team does: a PR to its deploy repo (D-061). Requires lib/gitea.sh.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/topology.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/images.env"
 # ship <team> <app> <env> <values-file> <branch> → prints the merge commit SHA
 ship() {
@@ -16,17 +17,17 @@ unship() {
     pr_merge "$1/deploy" "$n" >/dev/null
   fi
   # One Application per workload cluster in the env's group (<team>-<app>-<env>-<cluster>, D-079): select by label.
-  kubectl -n argocd delete application -l "platform.example.org/team=$1,platform.example.org/app=$2,platform.example.org/env=$3"     --ignore-not-found --wait=true --timeout=180s >/dev/null
+  kc -n argocd delete application -l "platform.example.org/team=$1,platform.example.org/app=$2,platform.example.org/env=$3"     --ignore-not-found --wait=true --timeout=180s >/dev/null
 }
 # wait_app <name> <sync> <health> [timeout s]
 wait_app() {
   local a=$1 want="$2/$3" t=${4:-300} got
   for _ in $(seq 1 $((t / 5))); do
-    got="$(kubectl -n argocd get application "$a" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true)"
+    got="$(kc -n argocd get application "$a" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true)"
     [ "$got" = "$want" ] && { echo "PASS Argo CD $a: $got"; return 0; }
     sleep 5
   done
-  echo "FAIL Argo CD $a: $got (want $want): $(kubectl -n argocd get application "$a" -o jsonpath='{.status.operationState.message}' 2>/dev/null | cut -c1-300)"; return 1
+  echo "FAIL Argo CD $a: $got (want $want): $(kc -n argocd get application "$a" -o jsonpath='{.status.operationState.message}' 2>/dev/null | cut -c1-300)"; return 1
 }
 # wait_status <owner/repo> <sha> <state> <application> [timeout s] → prints that application's status description.
 # One deploy-repo commit can get statuses from several applications (the team's apps and its XRs share the repo), so the
