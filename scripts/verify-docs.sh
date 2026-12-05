@@ -12,7 +12,7 @@
 #                 429, 5xx and timeouts are retried with backoff before they fail (D-106).
 #   4 mermaid     every ```mermaid block renders with a pinned mermaid-cli. If the CLI can't run, the result is
 #                 UNVERIFIED, which fails the gate.
-#   6 references  every repo path and `make` target named in a current doc exists (history docs are excluded).
+#   6 references  every repo path and `make` target named in a current doc exists (history docs, plans and specs are excluded).
 #   5 log         D-IDs are unique and ascending, with gaps only inside a "Reserved D-IDs" line; every "Revisited → D-x" target exists and the revisited decision
 #                 is in design-evolution.md; the ADR files and the ADR index match one to one.
 #
@@ -246,9 +246,10 @@ report(f"5 log integrity ({len(nums)} decisions, {len(fnums)} facts, {len(files)
 
 # ---- 6 repo references
 # Current docs must describe the repo as it is: every repo path and `make` target they name must exist. History (ADRs,
-# design-evolution, the dated platform review) is excluded, and so is any line about a later phase.
+# design-evolution, the dated platform review) is excluded, and so is any line about a later phase. So are dated plans and
+# specs under docs/superpowers/, which name the paths and targets they will create (D-117).
 errs = []
-current = [f for f in md_files if not (f.startswith("docs/adr/") or f in ("docs/design-evolution.md", "docs/platform-review.md"))]
+current = [f for f in md_files if not (f.startswith(("docs/adr/", "docs/superpowers/")) or f in ("docs/design-evolution.md", "docs/platform-review.md"))]
 roots = ("platform/", "charts/", "infra/", "tests/", "scripts/", "tools/", "apps/", "docs/", ".github/")
 mk = read("Makefile")
 targets = set(re.findall(r"^([a-z0-9][a-z0-9-]*):", mk, re.M))
