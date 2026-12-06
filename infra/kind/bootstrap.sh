@@ -101,6 +101,13 @@ lb_pool() {
   prefix="$(kind_prefix)"
   case "$TOPOLOGY/$c" in split/gp-control) hi=223 ;; split/gp-wl1) lo=224 ;; esac   # control fits one /27 (D-121)
   echo "kind network $prefix.0.0/16 → $c LoadBalancer pool $prefix.255.$lo-$prefix.255.$hi"
+  # The Cilium operator registers its CRDs shortly after the agents roll out; wait for them (the Terraform path gets here
+  # right after helm returns, D-122).
+  local crd
+  for crd in ciliumloadbalancerippools.cilium.io ciliuml2announcementpolicies.cilium.io; do
+    for _ in $(seq 1 60); do kc "$c" get crd "$crd" >/dev/null 2>&1 && break; sleep 5; done
+    kc "$c" wait --for condition=Established "crd/$crd" --timeout=120s >/dev/null
+  done
   sed -e "s/172\.18\./$prefix./g" -e "s/255\.200$/255.$lo/" -e "s/255\.250$/255.$hi/" "$ROOT/platform/components/cilium/lb-pool-kind.yaml" | kc "$c" apply -f -
   [ "$TOPOLOGY" = split ] && kc "$c" apply -f "$ROOT/platform/components/cilium/l2-policy-kind.yaml"
   return 0
@@ -205,7 +212,18 @@ case "${1:-up}" in
   up) preflight; cluster; gateway_api; cilium; gitea; argocd; seed_git; gitops; converge
       step "kind-up done ($TOPOLOGY: the platform has converged; Argo CD reconciles it from Gitea)"
       for c in "${CLUSTERS[@]}"; do kc "$c" get nodes -o wide; done ;;
+  # Steps that infra/envs/local (Terraform, D-114, D-122) runs after it has created the clusters, Cilium, Gitea, Argo CD and
+  # the cluster Secrets: what needs CRDs that exist only at runtime, Git content, or a wait.
+  # Terraform made the clusters: only export their kubeconfig (never fall through to kind create), then the CRDs.
+  tf-gateway-crds) for c in "${CLUSTERS[@]}"; do kind export kubeconfig --name "$c" || { echo "FAIL: no kind cluster $c (Terraform should have created it)"; exit 1; }; done
+                   gateway_api ;;
+  tf-lb-pools) for c in "${CLUSTERS[@]}"; do lb_pool "$c"; done ;;
+  tf-gitops) seed_git; k apply -f "$ROOT/platform/bootstrap/project-platform.yaml" -f "$ROOT/platform/bootstrap/root-kind.yaml" ;;
+  converge) converge ;;
   sync-git) argocd; seed_git; gitops ;;   # after a local change: re-apply Argo CD's bootstrap-owned values and the cluster Secrets, push the tracked tree to Gitea
-  down) for c in "${CLUSTERS[@]}"; do kind delete cluster --name "$c"; done ;;
-  *) echo "usage: TOPOLOGY=collapsed|split $0 up|down|preflight|sync-git"; exit 2 ;;
+  down) # A Terraform-built platform (make local-up, D-122) is torn down by make local-down, so its state stays true.
+    st="$ROOT/infra/envs/local/terraform.tfstate.d/$TOPOLOGY/terraform.tfstate"
+    if [ -f "$st" ] && grep -q '"kind_cluster"' "$st"; then echo "FAIL: this $TOPOLOGY platform was built by Terraform; use make local-down TOPOLOGY=$TOPOLOGY"; exit 1; fi
+    for c in "${CLUSTERS[@]}"; do kind delete cluster --name "$c"; done ;;
+  *) echo "usage: TOPOLOGY=collapsed|split $0 up|down|preflight|sync-git|tf-gateway-crds|tf-lb-pools|tf-gitops|converge"; exit 2 ;;
 esac
