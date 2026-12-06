@@ -121,7 +121,7 @@ resource "helm_release" "cilium_control" {
   values     = local.cilium_values
   set        = concat([{ name = "k8sServiceHost", value = "${local.control}-control-plane" }], local.cilium_split)
   timeout    = 600
-  depends_on = [terraform_data.gateway_crds]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -138,7 +138,7 @@ resource "helm_release" "cilium_workloads" {
   values     = local.cilium_values
   set        = concat([{ name = "k8sServiceHost", value = "${local.workloads}-control-plane" }], local.cilium_split)
   timeout    = 600
-  depends_on = [terraform_data.gateway_crds]
+  depends_on = [terraform_data.keycloak_wire]
   lifecycle {
     replace_triggered_by = [terraform_data.clusters]
   }
@@ -212,6 +212,42 @@ resource "kubernetes_namespace_v1" "argocd" {
   }
 }
 
+# --- Keycloak's local CA, serving certificate and admin Secret (D-123), before Argo CD, which trusts the CA for SSO.
+resource "terraform_data" "keycloak_pki" {
+  triggers_replace = [terraform_data.clusters.id]
+  provisioner "local-exec" {
+    command     = "${local.bootstrap} tf-keycloak-pki"
+    interpreter = ["bash", "-c"]
+    environment = local.step_env
+  }
+  depends_on = [terraform_data.gateway_crds]
+}
+
+# Each API server's trust in Keycloak (D-123). It restarts the API servers, so it runs before anything runs in the clusters:
+# Cilium, and everything after it, depends on it.
+resource "terraform_data" "keycloak_wire" {
+  triggers_replace = [terraform_data.keycloak_pki.id]
+  provisioner "local-exec" {
+    command     = "${local.bootstrap} tf-keycloak-wire"
+    interpreter = ["bash", "-c"]
+    environment = local.step_env
+  }
+}
+
+data "kubernetes_config_map_v1" "keycloak_ca" {
+  provider = kubernetes.control
+  metadata {
+    name      = "keycloak-ca"
+    namespace = "keycloak"
+  }
+  depends_on = [terraform_data.keycloak_pki]
+}
+
+locals {
+  keycloak_ip     = "${data.external.docker.result.prefix}.255.211"
+  keycloak_issuer = "https://${local.keycloak_ip}:8443/realms/golden-path"
+}
+
 resource "helm_release" "argocd" {
   provider   = helm.control
   name       = "argocd"
@@ -222,6 +258,13 @@ resource "helm_release" "argocd" {
   values = [
     file("${local.root}/platform/bootstrap/argocd-values.yaml"),
     file("${local.root}/platform/bootstrap/argocd-values-kind.yaml"),
+    # SSO with Keycloak (D-123), as infra/kind/keycloak.sh writes it for the bash bootstrap.
+    yamlencode({ configs = { cm = {
+      url = "https://argocd.local.test"
+      "oidc.config" = jsonencode({ name = "Keycloak", issuer = local.keycloak_issuer, clientID = "golden-path",
+        requestedScopes = ["openid", "profile", "email", "groups"],
+      requestedIDTokenClaims = { groups = { essential = true } }, rootCA = data.kubernetes_config_map_v1.keycloak_ca.data["ca.crt"] })
+    } } }),
   ]
   # Split: the hub's application controller caches both clusters' resources (OOM-killed at 1 GiB, D-119).
   set     = local.split ? [{ name = "controller.resources.limits.memory", value = "2Gi" }] : []

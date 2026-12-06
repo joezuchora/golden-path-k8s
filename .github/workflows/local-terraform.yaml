@@ -10,6 +10,7 @@ on:
       - infra/kind/**
       - platform/bootstrap/**
       - platform/components/cilium/**
+      - platform/components/keycloak/**
       - tools/versions.env
       - .github/workflows/local-terraform.yaml
   schedule:

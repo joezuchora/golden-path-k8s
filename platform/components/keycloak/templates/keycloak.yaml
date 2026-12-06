@@ -1,0 +1,68 @@
+{{- if .Values.keycloak.enabled }}
+{{- if not .Values.keycloak.loadBalancerIP }}{{ fail "keycloak.enabled needs keycloak.loadBalancerIP (cluster Secret platform-values, infra/kind/bootstrap.sh)" }}{{ end }}
+{{- $issuerHost := printf "https://%s:8443" .Values.keycloak.loadBalancerIP }}
+# The realm, users and groups come from Git (no click-ops, D-115). Users have no credential here: the bootstrap sets the
+# test users' passwords and keeps them in Secret keycloak/keycloak-test-users, for the suites only.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: keycloak-realm}
+data:
+  golden-path.json: {{ .Files.Get "files/realm.json" | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: keycloak, labels: {app.kubernetes.io/name: keycloak}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: keycloak}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: keycloak}
+      annotations: {checksum/realm: {{ .Files.Get "files/realm.json" | sha256sum | quote }}}
+    spec:
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: keycloak
+          image: {{ .Values.keycloak.image | quote }}
+          args: [start, --import-realm]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources: {{ toJson .Values.keycloak.resources }}
+          env:
+            # Local storage: every start re-imports the realm from Git, with the test passwords from the Secret (D-123).
+            - {name: KC_DB, value: dev-file}
+            - {name: KC_HOSTNAME, value: {{ $issuerHost | quote }}}
+            - {name: KC_HTTP_ENABLED, value: "false"}
+            - {name: KC_HTTPS_PORT, value: "8443"}
+            - {name: KC_HTTPS_CERTIFICATE_FILE, value: /tls/tls.crt}
+            - {name: KC_HTTPS_CERTIFICATE_KEY_FILE, value: /tls/tls.key}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}}
+            - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}}
+            # The test users' passwords: placeholders in the realm import, resolved from this Secret at every start, so a
+            # restart (which re-imports the realm into fresh dev-file storage) keeps them (D-123).
+            - {name: KC_TEST_DEV_A_PASSWORD, valueFrom: {secretKeyRef: {name: keycloak-test-users, key: dev-a}}}
+            - {name: KC_TEST_DEV_B_PASSWORD, valueFrom: {secretKeyRef: {name: keycloak-test-users, key: dev-b}}}
+          ports: [{name: https, containerPort: 8443}, {name: management, containerPort: 9000}]
+          readinessProbe:
+            httpGet: {path: /health/ready, port: 9000, scheme: HTTPS}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - {name: realm, configMap: {name: keycloak-realm}}
+        - {name: tls, secret: {secretName: keycloak-tls}}
+---
+# The issuer: a fixed LoadBalancer IP that both clusters' API servers and Argo CD reach (L2 announced in split, D-113).
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels: {platform.example.org/fixed-ip: "true"}   # drawn from the reserved fixed-address pool (D-123)
+  annotations: {lbipam.cilium.io/ips: {{ .Values.keycloak.loadBalancerIP | quote }}}
+spec:
+  type: LoadBalancer
+  selector: {app.kubernetes.io/name: keycloak}
+  ports: [{name: https, port: 8443, targetPort: 8443}]
+{{- end }}
