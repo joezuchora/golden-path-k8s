@@ -1,0 +1,1 @@
+Open a fresh read-only session with the current diff and the verification packet. Apply the repository's reviewer rubric. Compare each criterion with the asserted evidence and call out material gaps. Return the SHA reviewed, material findings with file and line, and the final verdict. Treat a later head as unreviewed.

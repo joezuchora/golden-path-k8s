@@ -1,0 +1,1 @@
+Use the task worktree and follow the current approved plan where applicable. Return to planning before proceeding on material scope changes. Prepare a committed head for verification with a summary of the behavior changed.

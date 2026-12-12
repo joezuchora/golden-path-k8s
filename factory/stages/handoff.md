@@ -1,0 +1,1 @@
+Use the existing PR template to report the plan, checks and their observed results, reviewed and current SHAs, and remaining limits. Confirm both SHAs match before reporting ready. Present unresolved evidence or failed approval as a blocker. GitHub CI and branch rules control merge. Publish a draft PR only when the task authorizes it.

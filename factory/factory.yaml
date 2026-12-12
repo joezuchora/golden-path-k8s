@@ -1,0 +1,83 @@
+schemaVersion: "0.1"
+name: golden-path-k8s AI delivery pilot
+description: Manual delivery from a scoped request to a draft-ready GitHub PR.
+repositories:
+  - owner: joezuchora
+    name: golden-path-k8s
+workerDefaults:
+  model: manual
+blueprint:
+  worker: foreman
+  start:
+    to: triage
+  stages:
+    triage:
+      worker: foreman
+      prompt: {file: stages/triage.md}
+      outputs: Scoped task, applicable contract or invariant, risk, and acceptance criteria.
+      to:
+        - stage: handoff
+          when: The request is blocked or does not require a change.
+        - stage: plan
+          when: The work is substantial or needs a maintainer decision.
+        - stage: implement
+          when: The work is routine and fully scoped.
+    plan:
+      worker: foreman
+      prompt: {file: stages/plan.md}
+      outputs: Revision identifier, plan, acceptance criteria, and any maintainer decision.
+      gates:
+        maintainer:
+          when: The current plan alters the Developer Contract, crosses a security boundary, or requires live AKS action.
+          prompt: Present the plan revision, scope, risk, and evidence. Ask the maintainer to decide on that exact revision.
+          outputs: Explicit approval with the current revision, a request to revise, or a cancellation. Silence or an approval for another revision leaves the gate open.
+      to:
+        - stage: handoff
+          when: The maintainer cancelled or the work is blocked.
+        - stage: plan
+          when: The maintainer requested a revision.
+        - stage: implement
+          when: The plan is ready and every applicable gate has been satisfied for its current revision.
+    implement:
+      worker: foreman
+      prompt: {file: stages/implement.md}
+      outputs: Committed head SHA and change summary, a revised scope, or a blocker.
+      to:
+        - stage: handoff
+          when: The work is blocked.
+        - stage: plan
+          when: The plan needs revision or a newly discovered risk requires a maintainer decision.
+        - stage: verify
+          when: The committed candidate is ready for verification.
+    verify:
+      worker: foreman
+      prompt: {file: stages/verify.md}
+      outputs: Evidence packet tied to the current head SHA, or a blocker.
+      to:
+        - stage: handoff
+          when: Required evidence is unavailable or a finding cannot be resolved within scope.
+        - stage: implement
+          when: A check found an actionable defect in the candidate.
+        - stage: review
+          when: Applicable checks are complete and the evidence packet is ready.
+    review:
+      worker: reviewer
+      prompt: {file: stages/review.md}
+      inputs: Task, diff and exact head SHA, plan and approvals if applicable, and evidence per criterion.
+      outputs: Reviewed SHA, material findings, and readiness or blocker.
+      to:
+        - stage: handoff
+          when: Required evidence is unavailable or a finding cannot be resolved within scope.
+        - stage: plan
+          when: A material finding changes the plan or approval basis.
+        - stage: implement
+          when: A material finding requires an implementation change within scope.
+        - stage: verify
+          when: The current head differs from the reviewed head or evidence needs refreshing.
+        - stage: handoff
+          when: The reviewed head is current and no material findings remain.
+    handoff:
+      worker: foreman
+      prompt: {file: stages/handoff.md}
+      outputs: Draft PR body or blocker, evidence and exact head SHA, and remaining maintainer decisions.
+      to: end
