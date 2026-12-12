@@ -1,0 +1,1 @@
+Scope the task and find related issues, worktrees, or PRs before writing. Name the affected Developer Contract promise or repository invariant, and define evidence for each acceptance criterion. Route cross-component, ambiguous, and approval-sensitive changes through planning.

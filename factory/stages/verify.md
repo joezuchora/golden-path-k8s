@@ -1,0 +1,1 @@
+Run the checks specified in the Definition of done in `CLAUDE.md`. Collect intent, exact candidate head, applicable plan revision, and the observed command or CI result for each acceptance criterion. Identify skipped or unavailable evidence and distinguish kind from live AKS. Required unavailable evidence means a blocked handoff. Never fill gaps with assumptions.
